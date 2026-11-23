@@ -1,0 +1,136 @@
+#![cfg(test)]
+
+use super::*;
+use soroban_sdk::{
+    testutils::{Address as _, Ledger},
+    token::{Client as TokenClient, StellarAssetClient},
+    Address, Env, String,
+};
+
+fn setup(
+    env: &Env,
+) -> (
+    PledgeKeepContractClient<'_>,
+    Address,
+    TokenClient<'_>,
+    StellarAssetClient<'_>,
+) {
+    let issuer = Address::generate(env);
+    let sac = env.register_stellar_asset_contract_v2(issuer);
+    let token_id = sac.address();
+    let token = TokenClient::new(env, &token_id);
+    let token_admin = StellarAssetClient::new(env, &token_id);
+
+    let contract_id = env.register(PledgeKeepContract, ());
+    let client = PledgeKeepContractClient::new(env, &contract_id);
+    (client, token_id, token, token_admin)
+}
+
+#[test]
+fn test_completed_goal_refunds_owner() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().with_mut(|l| l.timestamp = 10_000);
+
+    let (client, token_id, token, token_admin) = setup(&env);
+    let owner = Address::generate(&env);
+    let referee = Address::generate(&env);
+    let charity = Address::generate(&env);
+
+    token_admin.mint(&owner, &100_0000000);
+    let id = client.create_pledge(
+        &owner,
+        &referee,
+        &charity,
+        &token_id,
+        &50_0000000,
+        &String::from_str(&env, "Run 3x/week"),
+        &3,
+        &20_000,
+    );
+    assert_eq!(id, 1);
+    assert_eq!(token.balance(&owner), 50_0000000);
+
+    // Early refund fails before 3 check-ins
+    assert_eq!(
+        client.try_claim_refund(&id),
+        Err(Ok(PledgeError::GoalNotCompleted))
+    );
+
+    client.record_checkin(&id);
+    client.record_checkin(&id);
+    client.record_checkin(&id);
+
+    let refunded = client.claim_refund(&id);
+    assert_eq!(refunded, 50_0000000);
+    assert_eq!(token.balance(&owner), 100_0000000);
+    assert_eq!(client.get_pledge(&id).status, PledgeStatus::Completed);
+}
+
+#[test]
+fn test_missed_deadline_forfeits_stake_to_recipient() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().with_mut(|l| l.timestamp = 10_000);
+
+    let (client, token_id, token, token_admin) = setup(&env);
+    let owner = Address::generate(&env);
+    let referee = Address::generate(&env);
+    let charity = Address::generate(&env);
+
+    token_admin.mint(&owner, &100_0000000);
+    let id = client.create_pledge(
+        &owner,
+        &referee,
+        &charity,
+        &token_id,
+        &40_0000000,
+        &String::from_str(&env, "Ship daily"),
+        &5,
+        &15_000,
+    );
+
+    // Cannot forfeit before deadline
+    assert_eq!(
+        client.try_settle_forfeit(&id),
+        Err(Ok(PledgeError::DeadlineNotReached))
+    );
+
+    client.record_checkin(&id); // Only 1 of 5
+    env.ledger().with_mut(|l| l.timestamp = 15_001);
+
+    // Late check-in must be rejected
+    assert_eq!(
+        client.try_record_checkin(&id),
+        Err(Ok(PledgeError::DeadlinePassed))
+    );
+
+    let forfeited = client.settle_forfeit(&id);
+    assert_eq!(forfeited, 40_0000000);
+    assert_eq!(token.balance(&charity), 40_0000000);
+    assert_eq!(client.get_pledge(&id).status, PledgeStatus::Forfeited);
+}
+
+#[test]
+fn test_owner_cannot_be_own_referee() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().with_mut(|l| l.timestamp = 10_000);
+
+    let (client, token_id, _token, token_admin) = setup(&env);
+    let owner = Address::generate(&env);
+    let charity = Address::generate(&env);
+    token_admin.mint(&owner, &50_0000000);
+
+    let res = client.try_create_pledge(
+        &owner,
+        &owner,
+        &charity,
+        &token_id,
+        &25_0000000,
+        &String::from_str(&env, "Self-verify"),
+        &1,
+        &20_000,
+    );
+    assert_eq!(res, Err(Ok(PledgeError::RefereeCannotBeOwner)));
+}
