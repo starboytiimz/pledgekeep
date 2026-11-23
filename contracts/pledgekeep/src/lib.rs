@@ -1,0 +1,176 @@
+#![no_std]
+
+pub mod errors;
+pub mod types;
+
+#[cfg(test)]
+mod test;
+
+use errors::PledgeError;
+use soroban_sdk::{contract, contractimpl, symbol_short, token, Address, Env, String};
+use types::{DataKey, Pledge, PledgeStatus};
+
+#[contract]
+pub struct PledgeKeepContract;
+
+#[contractimpl]
+impl PledgeKeepContract {
+    /// Lock USDC into a personal accountability pledge verified by a chosen `referee`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_pledge(
+        env: Env,
+        owner: Address,
+        referee: Address,
+        forfeit_recipient: Address,
+        token: Address,
+        stake: i128,
+        title: String,
+        required_checkins: u32,
+        deadline: u64,
+    ) -> Result<u64, PledgeError> {
+        if stake <= 0 {
+            return Err(PledgeError::InvalidStake);
+        }
+        if required_checkins == 0 {
+            return Err(PledgeError::InvalidGoalTarget);
+        }
+        if deadline <= env.ledger().timestamp() {
+            return Err(PledgeError::InvalidDeadline);
+        }
+        if owner == referee {
+            return Err(PledgeError::RefereeCannotBeOwner);
+        }
+
+        owner.require_auth();
+
+        let client = token::Client::new(&env, &token);
+        client.transfer(&owner, &env.current_contract_address(), &stake);
+
+        let id: u64 = env.storage().instance().get(&DataKey::NextId).unwrap_or(1);
+        env.storage().instance().set(&DataKey::NextId, &(id + 1));
+
+        let pledge = Pledge {
+            id,
+            owner: owner.clone(),
+            referee: referee.clone(),
+            forfeit_recipient,
+            token,
+            stake,
+            title,
+            required_checkins,
+            completed_checkins: 0,
+            deadline,
+            status: PledgeStatus::Active,
+        };
+
+        env.storage().persistent().set(&DataKey::Pledge(id), &pledge);
+        env.events().publish((symbol_short!("created"), id, owner), stake);
+        Ok(id)
+    }
+
+    /// Referee attests a verified goal check-in on-chain.
+    pub fn record_checkin(env: Env, pledge_id: u64) -> Result<u32, PledgeError> {
+        let key = DataKey::Pledge(pledge_id);
+        let mut pledge: Pledge = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .ok_or(PledgeError::PledgeNotFound)?;
+
+        if pledge.status != PledgeStatus::Active {
+            return Err(PledgeError::PledgeNotActive);
+        }
+        if env.ledger().timestamp() > pledge.deadline {
+            return Err(PledgeError::DeadlinePassed);
+        }
+
+        pledge.referee.require_auth();
+        pledge.completed_checkins = pledge.completed_checkins.saturating_add(1);
+
+        env.storage().persistent().set(&key, &pledge);
+        env.events().publish(
+            (symbol_short!("checkin"), pledge_id),
+            pledge.completed_checkins,
+        );
+        Ok(pledge.completed_checkins)
+    }
+
+    /// Fetch a pledge by ID.
+    pub fn get_pledge(env: Env, pledge_id: u64) -> Result<Pledge, PledgeError> {
+        env.storage()
+            .persistent()
+            .get(&DataKey::Pledge(pledge_id))
+            .ok_or(PledgeError::PledgeNotFound)
+    }
+
+    /// Return total number of pledges created.
+    pub fn total_pledges(env: Env) -> u64 {
+        let next_id: u64 = env.storage().instance().get(&DataKey::NextId).unwrap_or(1);
+        next_id.saturating_sub(1)
+    }
+
+    /// Reclaim 100% of staked USDC once required referee-verified check-ins are met.
+    pub fn claim_refund(env: Env, pledge_id: u64) -> Result<i128, PledgeError> {
+        let key = DataKey::Pledge(pledge_id);
+        let mut pledge: Pledge = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .ok_or(PledgeError::PledgeNotFound)?;
+
+        if pledge.status != PledgeStatus::Active {
+            return Err(PledgeError::PledgeNotActive);
+        }
+        if pledge.completed_checkins < pledge.required_checkins {
+            return Err(PledgeError::GoalNotCompleted);
+        }
+
+        pledge.owner.require_auth();
+        pledge.status = PledgeStatus::Completed;
+
+        let client = token::Client::new(&env, &pledge.token);
+        client.transfer(&env.current_contract_address(), &pledge.owner, &pledge.stake);
+
+        env.storage().persistent().set(&key, &pledge);
+        env.events().publish((symbol_short!("refund"), pledge_id), pledge.stake);
+        Ok(pledge.stake)
+    }
+
+    /// Permissionless settlement after deadline if goal was not completed: sends stake to forfeit recipient.
+    pub fn settle_forfeit(env: Env, pledge_id: u64) -> Result<i128, PledgeError> {
+        let key = DataKey::Pledge(pledge_id);
+        let mut pledge: Pledge = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .ok_or(PledgeError::PledgeNotFound)?;
+
+        if pledge.status != PledgeStatus::Active {
+            return Err(PledgeError::PledgeNotActive);
+        }
+        if env.ledger().timestamp() <= pledge.deadline {
+            return Err(PledgeError::DeadlineNotReached);
+        }
+        if pledge.completed_checkins >= pledge.required_checkins {
+            // Goal was actually completed; refund owner instead of forfeiting
+            pledge.status = PledgeStatus::Completed;
+            let client = token::Client::new(&env, &pledge.token);
+            client.transfer(&env.current_contract_address(), &pledge.owner, &pledge.stake);
+            env.storage().persistent().set(&key, &pledge);
+            env.events().publish((symbol_short!("refund"), pledge_id), pledge.stake);
+            return Ok(pledge.stake);
+        }
+
+        pledge.status = PledgeStatus::Forfeited;
+        let client = token::Client::new(&env, &pledge.token);
+        client.transfer(
+            &env.current_contract_address(),
+            &pledge.forfeit_recipient,
+            &pledge.stake,
+        );
+
+        env.storage().persistent().set(&key, &pledge);
+        env.events().publish((symbol_short!("forfeit"), pledge_id), pledge.stake);
+        Ok(pledge.stake)
+    }
+}
