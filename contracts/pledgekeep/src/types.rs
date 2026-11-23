@@ -1,0 +1,33 @@
+use soroban_sdk::{contracttype, Address, String};
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum DataKey {
+    NextId,
+    Pledge(u64),
+}
+
+#[contracttype]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+#[repr(u32)]
+pub enum PledgeStatus {
+    Active = 0,
+    Completed = 1,
+    Forfeited = 2,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Pledge {
+    pub id: u64,
+    pub owner: Address,
+    pub referee: Address,
+    pub forfeit_recipient: Address,
+    pub token: Address,
+    pub stake: i128,
+    pub title: String,
+    pub required_checkins: u32,
+    pub completed_checkins: u32,
+    pub deadline: u64,
+    pub status: PledgeStatus,
+}
