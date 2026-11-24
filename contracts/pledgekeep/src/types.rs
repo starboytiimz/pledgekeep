@@ -1,10 +1,11 @@
-use soroban_sdk::{contracttype, Address, String};
+use soroban_sdk::{contracttype, Address, BytesN, String};
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum DataKey {
     NextId,
     Pledge(u64),
+    OwnerPledges(Address),
 }
 
 #[contracttype]
@@ -30,4 +31,5 @@ pub struct Pledge {
     pub completed_checkins: u32,
     pub deadline: u64,
     pub status: PledgeStatus,
+    pub last_proof_hash: Option<BytesN<32>>,
 }
