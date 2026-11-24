@@ -134,3 +134,35 @@ fn test_owner_cannot_be_own_referee() {
     );
     assert_eq!(res, Err(Ok(PledgeError::RefereeCannotBeOwner)));
 }
+
+#[test]
+fn test_owner_pledge_listing_and_proof_hash_checkin() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().with_mut(|l| l.timestamp = 10_000);
+
+    let (client, token_id, _token, token_admin) = setup(&env);
+    let owner = Address::generate(&env);
+    let referee = Address::generate(&env);
+    let charity = Address::generate(&env);
+    token_admin.mint(&owner, &100_0000000);
+
+    let id = client.create_pledge(
+        &owner,
+        &referee,
+        &charity,
+        &token_id,
+        &30_0000000,
+        &String::from_str(&env, "Read 30m daily"),
+        &2,
+        &25_000,
+    );
+    let owned = client.list_owner_pledges(&owner);
+    assert_eq!(owned.len(), 1);
+    assert_eq!(owned.get(0), Some(id));
+
+    let proof = BytesN::from_array(&env, &[0xAB; 32]);
+    let count = client.record_checkin_with_proof(&id, &proof);
+    assert_eq!(count, 1);
+    assert_eq!(client.get_pledge(&id).last_proof_hash, Some(proof));
+}
