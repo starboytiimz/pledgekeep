@@ -7,8 +7,11 @@ pub mod types;
 mod test;
 
 use errors::PledgeError;
-use soroban_sdk::{contract, contractimpl, symbol_short, token, Address, Env, String};
+use soroban_sdk::{contract, contractimpl, symbol_short, token, Address, BytesN, Env, String, Vec};
 use types::{DataKey, Pledge, PledgeStatus};
+
+const TTL_THRESHOLD: u32 = 50_000;
+const TTL_EXTEND_TO: u32 = 200_000;
 
 #[contract]
 pub struct PledgeKeepContract;
@@ -61,9 +64,26 @@ impl PledgeKeepContract {
             completed_checkins: 0,
             deadline,
             status: PledgeStatus::Active,
+            last_proof_hash: None,
         };
 
         env.storage().persistent().set(&DataKey::Pledge(id), &pledge);
+        env.storage()
+            .persistent()
+            .extend_ttl(&DataKey::Pledge(id), TTL_THRESHOLD, TTL_EXTEND_TO);
+
+        let owner_key = DataKey::OwnerPledges(owner.clone());
+        let mut ids: Vec<u64> = env
+            .storage()
+            .persistent()
+            .get(&owner_key)
+            .unwrap_or_else(|| Vec::new(&env));
+        ids.push_back(id);
+        env.storage().persistent().set(&owner_key, &ids);
+        env.storage()
+            .persistent()
+            .extend_ttl(&owner_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+
         env.events().publish((symbol_short!("created"), id, owner), stake);
         Ok(id)
     }
@@ -172,5 +192,48 @@ impl PledgeKeepContract {
         env.storage().persistent().set(&key, &pledge);
         env.events().publish((symbol_short!("forfeit"), pledge_id), pledge.stake);
         Ok(pledge.stake)
+    }
+
+    /// Referee records a check-in accompanied by a SHA-256 hash of off-chain proof evidence.
+    pub fn record_checkin_with_proof(
+        env: Env,
+        pledge_id: u64,
+        proof_hash: BytesN<32>,
+    ) -> Result<u32, PledgeError> {
+        let key = DataKey::Pledge(pledge_id);
+        let mut pledge: Pledge = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .ok_or(PledgeError::PledgeNotFound)?;
+
+        if pledge.status != PledgeStatus::Active {
+            return Err(PledgeError::PledgeNotActive);
+        }
+        if env.ledger().timestamp() > pledge.deadline {
+            return Err(PledgeError::DeadlinePassed);
+        }
+
+        pledge.referee.require_auth();
+        pledge.completed_checkins = pledge.completed_checkins.saturating_add(1);
+        pledge.last_proof_hash = Some(proof_hash);
+
+        env.storage().persistent().set(&key, &pledge);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        env.events().publish(
+            (symbol_short!("p_chk"), pledge_id),
+            pledge.completed_checkins,
+        );
+        Ok(pledge.completed_checkins)
+    }
+
+    /// Return all pledge IDs created by `owner`.
+    pub fn list_owner_pledges(env: Env, owner: Address) -> Vec<u64> {
+        env.storage()
+            .persistent()
+            .get(&DataKey::OwnerPledges(owner))
+            .unwrap_or_else(|| Vec::new(&env))
     }
 }
