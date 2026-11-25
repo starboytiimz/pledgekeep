@@ -166,3 +166,44 @@ fn test_owner_pledge_listing_and_proof_hash_checkin() {
     assert_eq!(count, 1);
     assert_eq!(client.get_pledge(&id).last_proof_hash, Some(proof));
 }
+
+#[test]
+fn test_extend_deadline_update_referee_and_forfeitable_query() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().with_mut(|l| l.timestamp = 10_000);
+
+    let (client, token_id, _token, token_admin) = setup(&env);
+    let owner = Address::generate(&env);
+    let ref1 = Address::generate(&env);
+    let ref2 = Address::generate(&env);
+    let charity = Address::generate(&env);
+    token_admin.mint(&owner, &100_0000000);
+
+    let id = client.create_pledge(
+        &owner,
+        &ref1,
+        &charity,
+        &token_id,
+        &25_0000000,
+        &String::from_str(&env, "Gym 4x"),
+        &4,
+        &20_000,
+    );
+    assert_eq!(client.remaining_checkins(&id), 4);
+    assert!(!client.is_forfeitable(&id));
+
+    // Shortening deadline rejected
+    assert_eq!(
+        client.try_extend_deadline(&id, &19_000),
+        Err(Ok(PledgeError::InvalidDeadline))
+    );
+    assert_eq!(client.extend_deadline(&id, &30_000), 30_000);
+
+    client.update_referee(&id, &ref2);
+    assert_eq!(client.get_pledge(&id).referee, ref2);
+
+    // Past extended deadline -> forfeitable
+    env.ledger().with_mut(|l| l.timestamp = 30_001);
+    assert!(client.is_forfeitable(&id));
+}
