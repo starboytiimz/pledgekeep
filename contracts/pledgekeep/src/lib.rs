@@ -236,4 +236,71 @@ impl PledgeKeepContract {
             .get(&DataKey::OwnerPledges(owner))
             .unwrap_or_else(|| Vec::new(&env))
     }
+
+    /// Allow owner to extend (never shorten) an active pledge's deadline.
+    pub fn extend_deadline(env: Env, pledge_id: u64, new_deadline: u64) -> Result<u64, PledgeError> {
+        let key = DataKey::Pledge(pledge_id);
+        let mut pledge: Pledge = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .ok_or(PledgeError::PledgeNotFound)?;
+        if pledge.status != PledgeStatus::Active {
+            return Err(PledgeError::PledgeNotActive);
+        }
+        if new_deadline <= pledge.deadline {
+            return Err(PledgeError::InvalidDeadline);
+        }
+        pledge.owner.require_auth();
+        pledge.deadline = new_deadline;
+        env.storage().persistent().set(&key, &pledge);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        env.events().publish((symbol_short!("ext_dl"), pledge_id), new_deadline);
+        Ok(new_deadline)
+    }
+
+    /// Allow owner to reassign the referee on an active pledge (cannot self-verify).
+    pub fn update_referee(env: Env, pledge_id: u64, new_referee: Address) -> Result<(), PledgeError> {
+        let key = DataKey::Pledge(pledge_id);
+        let mut pledge: Pledge = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .ok_or(PledgeError::PledgeNotFound)?;
+        if pledge.status != PledgeStatus::Active {
+            return Err(PledgeError::PledgeNotActive);
+        }
+        if new_referee == pledge.owner {
+            return Err(PledgeError::RefereeCannotBeOwner);
+        }
+        pledge.owner.require_auth();
+        pledge.referee = new_referee.clone();
+        env.storage().persistent().set(&key, &pledge);
+        env.events().publish((symbol_short!("u_ref"), pledge_id), new_referee);
+        Ok(())
+    }
+
+    /// Return remaining check-ins required to unlock full refund.
+    pub fn remaining_checkins(env: Env, pledge_id: u64) -> Result<u32, PledgeError> {
+        let pledge: Pledge = env
+            .storage()
+            .persistent()
+            .get(&DataKey::Pledge(pledge_id))
+            .ok_or(PledgeError::PledgeNotFound)?;
+        Ok(pledge.required_checkins.saturating_sub(pledge.completed_checkins))
+    }
+
+    /// Return whether a pledge is currently eligible for permissionless forfeit settlement.
+    pub fn is_forfeitable(env: Env, pledge_id: u64) -> Result<bool, PledgeError> {
+        let pledge: Pledge = env
+            .storage()
+            .persistent()
+            .get(&DataKey::Pledge(pledge_id))
+            .ok_or(PledgeError::PledgeNotFound)?;
+        Ok(pledge.status == PledgeStatus::Active
+            && env.ledger().timestamp() > pledge.deadline
+            && pledge.completed_checkins < pledge.required_checkins)
+    }
 }
