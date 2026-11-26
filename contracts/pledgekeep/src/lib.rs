@@ -303,4 +303,33 @@ impl PledgeKeepContract {
             && env.ledger().timestamp() > pledge.deadline
             && pledge.completed_checkins < pledge.required_checkins)
     }
+
+    /// Allow owner to cancel and reclaim stake ONLY if zero check-ins have been recorded and deadline hasn't passed.
+    pub fn cancel_unstarted_pledge(env: Env, pledge_id: u64) -> Result<i128, PledgeError> {
+        let key = DataKey::Pledge(pledge_id);
+        let mut pledge: Pledge = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .ok_or(PledgeError::PledgeNotFound)?;
+
+        if pledge.status != PledgeStatus::Active {
+            return Err(PledgeError::PledgeNotActive);
+        }
+        if env.ledger().timestamp() > pledge.deadline {
+            return Err(PledgeError::DeadlinePassed);
+        }
+        if pledge.completed_checkins > 0 {
+            return Err(PledgeError::PledgeNotActive);
+        }
+
+        pledge.owner.require_auth();
+        pledge.status = PledgeStatus::Completed;
+
+        let client = token::Client::new(&env, &pledge.token);
+        client.transfer(&env.current_contract_address(), &pledge.owner, &pledge.stake);
+        env.storage().persistent().set(&key, &pledge);
+        env.events().publish((symbol_short!("cancel"), pledge_id), pledge.stake);
+        Ok(pledge.stake)
+    }
 }
