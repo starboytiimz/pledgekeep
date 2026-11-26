@@ -207,3 +207,46 @@ fn test_extend_deadline_update_referee_and_forfeitable_query() {
     env.ledger().with_mut(|l| l.timestamp = 30_001);
     assert!(client.is_forfeitable(&id));
 }
+
+#[test]
+fn test_cancel_unstarted_pledge_and_block_after_checkin() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().with_mut(|l| l.timestamp = 10_000);
+
+    let (client, token_id, token, token_admin) = setup(&env);
+    let owner = Address::generate(&env);
+    let referee = Address::generate(&env);
+    let charity = Address::generate(&env);
+    token_admin.mint(&owner, &100_0000000);
+
+    let id1 = client.create_pledge(
+        &owner,
+        &referee,
+        &charity,
+        &token_id,
+        &20_0000000,
+        &String::from_str(&env, "Cancelable"),
+        &3,
+        &20_000,
+    );
+    let returned = client.cancel_unstarted_pledge(&id1);
+    assert_eq!(returned, 20_0000000);
+    assert_eq!(token.balance(&owner), 100_0000000);
+
+    let id2 = client.create_pledge(
+        &owner,
+        &referee,
+        &charity,
+        &token_id,
+        &20_0000000,
+        &String::from_str(&env, "Started"),
+        &3,
+        &20_000,
+    );
+    client.record_checkin(&id2);
+    assert_eq!(
+        client.try_cancel_unstarted_pledge(&id2),
+        Err(Ok(PledgeError::PledgeNotActive))
+    );
+}
