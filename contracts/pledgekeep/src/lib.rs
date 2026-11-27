@@ -332,4 +332,29 @@ impl PledgeKeepContract {
         env.events().publish((symbol_short!("cancel"), pledge_id), pledge.stake);
         Ok(pledge.stake)
     }
+
+    /// Update the forfeit charity/friend recipient while the pledge is active and before deadline.
+    pub fn update_forfeit_recipient(
+        env: Env,
+        pledge_id: u64,
+        new_recipient: Address,
+    ) -> Result<(), PledgeError> {
+        let key = DataKey::Pledge(pledge_id);
+        let mut pledge: Pledge = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .ok_or(PledgeError::PledgeNotFound)?;
+        if pledge.status != PledgeStatus::Active {
+            return Err(PledgeError::PledgeNotActive);
+        }
+        if env.ledger().timestamp() > pledge.deadline {
+            return Err(PledgeError::DeadlinePassed);
+        }
+        pledge.owner.require_auth();
+        pledge.forfeit_recipient = new_recipient.clone();
+        env.storage().persistent().set(&key, &pledge);
+        env.events().publish((symbol_short!("u_forf"), pledge_id), new_recipient);
+        Ok(())
+    }
 }
