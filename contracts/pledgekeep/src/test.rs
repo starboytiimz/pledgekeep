@@ -249,4 +249,8 @@ fn test_cancel_unstarted_pledge_and_block_after_checkin() {
         client.try_cancel_unstarted_pledge(&id2),
         Err(Ok(PledgeError::PledgeNotActive))
     );
+
+    let new_charity = Address::generate(&env);
+    client.update_forfeit_recipient(&id2, &new_charity);
+    assert_eq!(client.get_pledge(&id2).forfeit_recipient, new_charity);
 }
