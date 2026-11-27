@@ -2,6 +2,8 @@
 
 import React from "react";
 import { canClaimRefund, pledgeProgressPercent, PledgeView } from "../lib/pledgekeep";
+import { CreatePledgeForm } from "../components/CreatePledgeForm";
+import { RefereeCheckInPanel } from "../components/RefereeCheckInPanel";
 
 const SAMPLE_PLEDGES: PledgeView[] = [
   {
@@ -27,6 +29,8 @@ export default function PledgeKeepDashboard() {
         Peer-Verified Habit &amp; Goal Accountability Staking on Stellar Soroban
       </p>
 
+      <CreatePledgeForm />
+
       <section style={{ display: "grid", gap: "1rem", marginTop: "1.5rem" }}>
         {SAMPLE_PLEDGES.map((p) => {
           const pct = pledgeProgressPercent(p);
@@ -39,6 +43,7 @@ export default function PledgeKeepDashboard() {
               <small style={{ color: "#64748b" }}>
                 Referee: {p.referee} &middot; Status: {p.status} &middot; Refundable: {canClaimRefund(p) ? "Yes" : "In Progress"}
               </small>
+              <RefereeCheckInPanel pledgeId={p.id} />
             </article>
           );
         })}
