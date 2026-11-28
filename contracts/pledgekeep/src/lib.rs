@@ -357,4 +357,19 @@ impl PledgeKeepContract {
         env.events().publish((symbol_short!("u_forf"), pledge_id), new_recipient);
         Ok(())
     }
+
+    /// Return whether a pledge is currently in the Active state.
+    pub fn is_active(env: Env, pledge_id: u64) -> Result<bool, PledgeError> {
+        let pledge: Pledge = env
+            .storage()
+            .persistent()
+            .get(&DataKey::Pledge(pledge_id))
+            .ok_or(PledgeError::PledgeNotFound)?;
+        Ok(pledge.status == PledgeStatus::Active)
+    }
+
+    /// Return total number of pledges created by `owner`.
+    pub fn owner_pledge_count(env: Env, owner: Address) -> u32 {
+        Self::list_owner_pledges(env, owner).len()
+    }
 }
