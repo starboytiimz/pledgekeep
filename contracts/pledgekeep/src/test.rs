@@ -257,3 +257,84 @@ fn test_cancel_unstarted_pledge_and_block_after_checkin() {
     assert!(!client.is_active(&id1));
     assert_eq!(client.owner_pledge_count(&owner), 2);
 }
+
+#[test]
+#[should_panic(expected = "HostError: Error(Auth, InvalidAction)")]
+fn test_auth_failure_unauthorized_record_checkin_panics() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().with_mut(|l| l.timestamp = 10_000);
+    let (client, token_id, _token, token_admin) = setup(&env);
+    let owner = Address::generate(&env);
+    let referee = Address::generate(&env);
+    let charity = Address::generate(&env);
+    token_admin.mint(&owner, &50_0000000);
+    let id = client.create_pledge(
+        &owner,
+        &referee,
+        &charity,
+        &token_id,
+        &25_0000000,
+        &String::from_str(&env, "Run 5k"),
+        &3,
+        &20_000,
+    );
+
+    // Clear mocked auths so Soroban host enforces referee.require_auth()
+    env.set_auths(&[]);
+    client.record_checkin(&id);
+}
+
+#[test]
+#[should_panic(expected = "HostError: Error(Auth, InvalidAction)")]
+fn test_auth_failure_unauthorized_claim_refund_panics() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().with_mut(|l| l.timestamp = 10_000);
+    let (client, token_id, _token, token_admin) = setup(&env);
+    let owner = Address::generate(&env);
+    let referee = Address::generate(&env);
+    let charity = Address::generate(&env);
+    token_admin.mint(&owner, &50_0000000);
+    let id = client.create_pledge(
+        &owner,
+        &referee,
+        &charity,
+        &token_id,
+        &25_0000000,
+        &String::from_str(&env, "Read"),
+        &1,
+        &20_000,
+    );
+    client.record_checkin(&id);
+
+    env.set_auths(&[]);
+    client.claim_refund(&id);
+}
+
+#[test]
+#[should_panic(expected = "HostError: Error(Auth, InvalidAction)")]
+fn test_auth_failure_unauthorized_update_referee_panics() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().with_mut(|l| l.timestamp = 10_000);
+    let (client, token_id, _token, token_admin) = setup(&env);
+    let owner = Address::generate(&env);
+    let referee = Address::generate(&env);
+    let new_ref = Address::generate(&env);
+    let charity = Address::generate(&env);
+    token_admin.mint(&owner, &50_0000000);
+    let id = client.create_pledge(
+        &owner,
+        &referee,
+        &charity,
+        &token_id,
+        &25_0000000,
+        &String::from_str(&env, "Code"),
+        &2,
+        &20_000,
+    );
+
+    env.set_auths(&[]);
+    client.update_referee(&id, &new_ref);
+}

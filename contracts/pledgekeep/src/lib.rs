@@ -1,13 +1,18 @@
 #![no_std]
 
 pub mod errors;
+pub mod events;
 pub mod types;
 
 #[cfg(test)]
 mod test;
 
 use errors::PledgeError;
-use soroban_sdk::{contract, contractimpl, symbol_short, token, Address, BytesN, Env, String, Vec};
+use events::{
+    CheckinRecorded, DeadlineExtended, ForfeitRecipientUpdated, PledgeCanceled, PledgeCreated,
+    PledgeForfeited, PledgeRefunded, ProofCheckinRecorded, RefereeUpdated,
+};
+use soroban_sdk::{contract, contractimpl, token, Address, BytesN, Env, String, Vec};
 use types::{DataKey, Pledge, PledgeStatus};
 
 const TTL_THRESHOLD: u32 = 50_000;
@@ -84,7 +89,12 @@ impl PledgeKeepContract {
             .persistent()
             .extend_ttl(&owner_key, TTL_THRESHOLD, TTL_EXTEND_TO);
 
-        env.events().publish((symbol_short!("created"), id, owner), stake);
+        PledgeCreated {
+            pledge_id: id,
+            owner,
+            stake,
+        }
+        .publish(&env);
         Ok(id)
     }
 
@@ -108,10 +118,11 @@ impl PledgeKeepContract {
         pledge.completed_checkins = pledge.completed_checkins.saturating_add(1);
 
         env.storage().persistent().set(&key, &pledge);
-        env.events().publish(
-            (symbol_short!("checkin"), pledge_id),
-            pledge.completed_checkins,
-        );
+        CheckinRecorded {
+            pledge_id,
+            completed_checkins: pledge.completed_checkins,
+        }
+        .publish(&env);
         Ok(pledge.completed_checkins)
     }
 
@@ -152,7 +163,11 @@ impl PledgeKeepContract {
         client.transfer(&env.current_contract_address(), &pledge.owner, &pledge.stake);
 
         env.storage().persistent().set(&key, &pledge);
-        env.events().publish((symbol_short!("refund"), pledge_id), pledge.stake);
+        PledgeRefunded {
+            pledge_id,
+            amount: pledge.stake,
+        }
+        .publish(&env);
         Ok(pledge.stake)
     }
 
@@ -177,7 +192,11 @@ impl PledgeKeepContract {
             let client = token::Client::new(&env, &pledge.token);
             client.transfer(&env.current_contract_address(), &pledge.owner, &pledge.stake);
             env.storage().persistent().set(&key, &pledge);
-            env.events().publish((symbol_short!("refund"), pledge_id), pledge.stake);
+            PledgeRefunded {
+                pledge_id,
+                amount: pledge.stake,
+            }
+            .publish(&env);
             return Ok(pledge.stake);
         }
 
@@ -190,7 +209,11 @@ impl PledgeKeepContract {
         );
 
         env.storage().persistent().set(&key, &pledge);
-        env.events().publish((symbol_short!("forfeit"), pledge_id), pledge.stake);
+        PledgeForfeited {
+            pledge_id,
+            amount: pledge.stake,
+        }
+        .publish(&env);
         Ok(pledge.stake)
     }
 
@@ -222,10 +245,11 @@ impl PledgeKeepContract {
         env.storage()
             .persistent()
             .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
-        env.events().publish(
-            (symbol_short!("p_chk"), pledge_id),
-            pledge.completed_checkins,
-        );
+        ProofCheckinRecorded {
+            pledge_id,
+            completed_checkins: pledge.completed_checkins,
+        }
+        .publish(&env);
         Ok(pledge.completed_checkins)
     }
 
@@ -257,7 +281,11 @@ impl PledgeKeepContract {
         env.storage()
             .persistent()
             .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
-        env.events().publish((symbol_short!("ext_dl"), pledge_id), new_deadline);
+        DeadlineExtended {
+            pledge_id,
+            new_deadline,
+        }
+        .publish(&env);
         Ok(new_deadline)
     }
 
@@ -278,7 +306,11 @@ impl PledgeKeepContract {
         pledge.owner.require_auth();
         pledge.referee = new_referee.clone();
         env.storage().persistent().set(&key, &pledge);
-        env.events().publish((symbol_short!("u_ref"), pledge_id), new_referee);
+        RefereeUpdated {
+            pledge_id,
+            new_referee,
+        }
+        .publish(&env);
         Ok(())
     }
 
@@ -329,7 +361,11 @@ impl PledgeKeepContract {
         let client = token::Client::new(&env, &pledge.token);
         client.transfer(&env.current_contract_address(), &pledge.owner, &pledge.stake);
         env.storage().persistent().set(&key, &pledge);
-        env.events().publish((symbol_short!("cancel"), pledge_id), pledge.stake);
+        PledgeCanceled {
+            pledge_id,
+            amount: pledge.stake,
+        }
+        .publish(&env);
         Ok(pledge.stake)
     }
 
@@ -354,7 +390,11 @@ impl PledgeKeepContract {
         pledge.owner.require_auth();
         pledge.forfeit_recipient = new_recipient.clone();
         env.storage().persistent().set(&key, &pledge);
-        env.events().publish((symbol_short!("u_forf"), pledge_id), new_recipient);
+        ForfeitRecipientUpdated {
+            pledge_id,
+            new_recipient,
+        }
+        .publish(&env);
         Ok(())
     }
 
