@@ -128,3 +128,68 @@ export async function simulateTransactionXdr(
     error: payload.result?.error,
   };
 }
+
+export interface SubmitResult {
+  status: "PENDING" | "ERROR";
+  txHash?: string;
+  explorerUrl?: string;
+  error?: string;
+}
+
+/**
+ * Assemble, simulate, sign via Freighter, and broadcast a PledgeKeep contract call
+ * using `@stellar/stellar-sdk` Soroban RPC.
+ */
+export async function submitPledgeCall(
+  config: SorobanNetworkConfig,
+  spec: PledgeCallSpec,
+  signXdr: (xdr: string, networkPassphrase: string) => Promise<string>
+): Promise<SubmitResult> {
+  if (!config.contractId) {
+    return {
+      status: "ERROR",
+      error: "NEXT_PUBLIC_PLEDGEKEEP_CONTRACT_ID is not configured.",
+    };
+  }
+  const sdk = await import("@stellar/stellar-sdk");
+  const server = new sdk.rpc.Server(config.rpcUrl);
+  const account = await server.getAccount(spec.sourceAccount);
+  const contract = new sdk.Contract(spec.contractId);
+
+  const scArgs = spec.args.map((arg) => {
+    switch (arg.type) {
+      case "address":
+        return sdk.Address.fromString(arg.value).toScVal();
+      case "i128":
+        return sdk.nativeToScVal(BigInt(arg.value), { type: "i128" });
+      case "u64":
+        return sdk.nativeToScVal(BigInt(arg.value), { type: "u64" });
+      case "u32":
+        return sdk.nativeToScVal(Number(arg.value), { type: "u32" });
+      default:
+        return sdk.nativeToScVal(arg.value, { type: "string" });
+    }
+  });
+
+  const tx = new sdk.TransactionBuilder(account, {
+    fee: sdk.BASE_FEE,
+    networkPassphrase: config.networkPassphrase,
+  })
+    .addOperation(contract.call(spec.method, ...scArgs))
+    .setTimeout(60)
+    .build();
+
+  const prepared = await server.prepareTransaction(tx);
+  const signedXdr = await signXdr(prepared.toXDR(), config.networkPassphrase);
+  const signedTx = sdk.TransactionBuilder.fromXDR(signedXdr, config.networkPassphrase);
+  const sent = await server.sendTransaction(signedTx);
+
+  if (sent.status === "ERROR") {
+    return { status: "ERROR", error: "Soroban RPC rejected transaction submission." };
+  }
+  return {
+    status: "PENDING",
+    txHash: sent.hash,
+    explorerUrl: `https://stellar.expert/explorer/testnet/tx/${sent.hash}`,
+  };
+}

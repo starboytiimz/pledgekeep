@@ -338,3 +338,34 @@ fn test_auth_failure_unauthorized_update_referee_panics() {
     env.set_auths(&[]);
     client.update_referee(&id, &new_ref);
 }
+
+#[test]
+fn test_contract_events_emitted_and_invalid_pledge_inputs_rejected() {
+    use soroban_sdk::testutils::Events;
+
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().with_mut(|l| l.timestamp = 50_000);
+
+    let (client, token_id, _token, token_admin) = setup(&env);
+    let owner = Address::generate(&env);
+    let referee = Address::generate(&env);
+    let charity = Address::generate(&env);
+    token_admin.mint(&owner, &100_0000000);
+
+    // Zero stake rejected
+    assert_eq!(
+        client.try_create_pledge(&owner, &referee, &charity, &token_id, &0, &String::from_str(&env, "Zero"), &3, &60_000),
+        Err(Ok(PledgeError::InvalidStake))
+    );
+    // Past deadline rejected
+    assert_eq!(
+        client.try_create_pledge(&owner, &referee, &charity, &token_id, &10_0000000, &String::from_str(&env, "Past"), &3, &40_000),
+        Err(Ok(PledgeError::InvalidDeadline))
+    );
+    // Valid pledge emits typed #[contractevent] records
+    let id = client.create_pledge(&owner, &referee, &charity, &token_id, &10_0000000, &String::from_str(&env, "Valid"), &1, &60_000);
+    client.record_checkin(&id);
+    client.claim_refund(&id);
+    assert!(!env.events().all().events().is_empty());
+}
