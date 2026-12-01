@@ -7,6 +7,7 @@ import {
   buildCreatePledgeCall,
   buildRecordCheckinCall,
   buildSettleForfeitCall,
+  fetchPledgeRpc,
   PledgeCallSpec,
   submitPledgeCall,
   TESTNET_CONFIG,
@@ -153,11 +154,36 @@ export default function PledgeKeepDashboard() {
 
   return (
     <main style={{ maxWidth: 900, margin: "2rem auto", fontFamily: "system-ui, sans-serif", padding: "0 1rem" }}>
-      <header style={{ marginBottom: "1rem" }}>
-        <h1 style={{ margin: 0 }}>PledgeKeep</h1>
-        <p style={{ margin: "0.25rem 0 0", color: "#475569" }}>
-          Peer-Verified Habit &amp; Goal Accountability Staking on Soroban
-        </p>
+      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
+        <div>
+          <h1 style={{ margin: 0 }}>PledgeKeep</h1>
+          <p style={{ margin: "0.25rem 0 0", color: "#475569" }}>
+            Peer-Verified Habit &amp; Goal Accountability Staking on Soroban
+          </p>
+        </div>
+        <button
+          type="button"
+          aria-label="Sync active pledge state from Soroban RPC"
+          onClick={async () => {
+            const res = await fetchPledgeRpc(TESTNET_CONFIG, "GOWNER...HABIT", 1);
+            setBanner(
+              res.live
+                ? `Synced live Soroban RPC ledger #${res.latestLedger}.`
+                : `RPC sync status: ${res.reason ?? "offline demo mode"}`
+            );
+          }}
+          style={{
+            padding: "0.5rem 0.9rem",
+            borderRadius: 8,
+            border: "1px solid #cbd5e1",
+            background: "#fff",
+            color: "#0f172a",
+            cursor: "pointer",
+            fontWeight: 600,
+          }}
+        >
+          Sync RPC
+        </button>
       </header>
 
       <PledgeStatsBanner
@@ -166,15 +192,17 @@ export default function PledgeKeepDashboard() {
       />
 
       {banner && (
-        <div style={{ padding: "0.65rem 1rem", marginBottom: "1rem", borderRadius: 8, background: "#f1f5f9", border: "1px solid #cbd5e1" }}>
+        <div role="status" aria-live="polite" style={{ padding: "0.65rem 1rem", marginBottom: "1rem", borderRadius: 8, background: "#f1f5f9", border: "1px solid #cbd5e1" }}>
           {banner}
         </div>
       )}
 
-      <nav style={{ display: "flex", gap: "0.5rem", marginBottom: "1.25rem" }}>
+      <nav role="tablist" aria-label="PledgeKeep sections" style={{ display: "flex", gap: "0.5rem", marginBottom: "1.25rem", flexWrap: "wrap" }}>
         {(["goals", "create", "referee", "receipts"] as const).map((t) => (
           <button
             key={t}
+            role="tab"
+            aria-selected={tab === t}
             onClick={() => setTab(t)}
             style={{
               padding: "0.5rem 1rem",
