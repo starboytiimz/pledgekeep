@@ -11,6 +11,7 @@ test("pledgekeep soroban RPC builder exports typed pledge call builders", () => 
     "buildSettleForfeitCall",
     "simulateTransactionXdr",
     "submitPledgeCall",
+    "fetchPledgeRpc",
   ]) {
     assert.ok(src.includes(`export function ${fn}`) || src.includes(`export async function ${fn}`), `missing ${fn}`);
   }

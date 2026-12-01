@@ -8,8 +8,10 @@ import {
   buildRecordCheckinCall,
   buildSettleForfeitCall,
   PledgeCallSpec,
+  submitPledgeCall,
   TESTNET_CONFIG,
 } from "../lib/soroban";
+import { signTransactionWithFreighter } from "../lib/wallet";
 import { PledgeStatsBanner } from "../components/PledgeStatsBanner";
 
 interface ReceiptItem {
@@ -18,6 +20,9 @@ interface ReceiptItem {
   note: string;
   spec: PledgeCallSpec;
   at: string;
+  txHash?: string;
+  explorerUrl?: string;
+  broadcastError?: string;
 }
 
 const NOW = Math.floor(Date.now() / 1000);
@@ -285,11 +290,49 @@ export default function PledgeKeepDashboard() {
           ) : (
             receipts.map((r) => (
               <div key={r.id} style={{ border: "1px solid #e2e8f0", borderRadius: 10, padding: "0.85rem 1rem", background: "#fff" }}>
-                <div style={{ display: "flex", justifyContent: "space-between" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <strong>{r.method}</strong>
-                  <small style={{ color: "#64748b" }}>{r.at}</small>
+                  <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+                    <small style={{ color: "#64748b" }}>{r.at}</small>
+                    <button
+                      onClick={async () => {
+                        try {
+                          const res = await submitPledgeCall(TESTNET_CONFIG, r.spec, signTransactionWithFreighter);
+                          setReceipts((prev) =>
+                            prev.map((item) =>
+                              item.id === r.id
+                                ? { ...item, txHash: res.txHash, explorerUrl: res.explorerUrl, broadcastError: res.error }
+                                : item
+                            )
+                          );
+                        } catch (err) {
+                          setReceipts((prev) =>
+                            prev.map((item) =>
+                              item.id === r.id
+                                ? { ...item, broadcastError: err instanceof Error ? err.message : "Broadcast failed" }
+                                : item
+                            )
+                          );
+                        }
+                      }}
+                      style={{ padding: "0.25rem 0.65rem", borderRadius: 6, border: "1px solid #cbd5e1", background: "#f8fafc", cursor: "pointer", fontSize: "0.8rem" }}
+                    >
+                      Broadcast via Freighter
+                    </button>
+                  </div>
                 </div>
                 <p style={{ margin: "0.3rem 0", fontSize: "0.9rem" }}>{r.note}</p>
+                {r.explorerUrl && (
+                  <p style={{ margin: "0.25rem 0", fontSize: "0.82rem" }}>
+                    Submitted:{" "}
+                    <a href={r.explorerUrl} target="_blank" rel="noreferrer" style={{ color: "#0369a1" }}>
+                      {r.txHash}
+                    </a>
+                  </p>
+                )}
+                {r.broadcastError && (
+                  <p style={{ margin: "0.25rem 0", fontSize: "0.82rem", color: "#b91c1c" }}>{r.broadcastError}</p>
+                )}
                 <pre style={{ margin: 0, fontSize: "0.78rem", background: "#f8fafc", padding: "0.5rem", borderRadius: 6, overflowX: "auto" }}>
                   {JSON.stringify(r.spec, null, 2)}
                 </pre>
