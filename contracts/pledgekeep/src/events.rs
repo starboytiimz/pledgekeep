@@ -1,4 +1,4 @@
-use soroban_sdk::{contractevent, Address};
+use soroban_sdk::{contractevent, Address, BytesN};
 
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -16,6 +16,8 @@ pub struct CheckinRecorded {
     #[topic]
     pub pledge_id: u64,
     pub completed_checkins: u32,
+    pub referee: Address,
+    pub timestamp: u64,
 }
 
 #[contractevent]
@@ -24,6 +26,9 @@ pub struct ProofCheckinRecorded {
     #[topic]
     pub pledge_id: u64,
     pub completed_checkins: u32,
+    pub referee: Address,
+    pub timestamp: u64,
+    pub proof_hash: BytesN<32>,
 }
 
 #[contractevent]

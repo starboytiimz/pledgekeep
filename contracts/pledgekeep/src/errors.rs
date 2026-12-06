@@ -13,4 +13,13 @@ pub enum PledgeError {
     DeadlinePassed = 7,
     DeadlineNotReached = 8,
     GoalNotCompleted = 9,
+    InvalidAsset = 10,
+    InvalidTitle = 11,
+    InvalidParty = 12,
+    GoalAlreadyCompleted = 13,
+    TermsLocked = 14,
+    OwnerPledgeLimit = 15,
+    RecipientCannotReceive = 16,
+    UnsupportedNetwork = 17,
+    InsufficientStorageLifetime = 18,
 }

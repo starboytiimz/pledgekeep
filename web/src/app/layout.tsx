@@ -1,14 +1,11 @@
-import React from "react";
+import type { ReactNode } from "react";
+import "./globals.css";
 
 export const metadata = {
-  title: "PledgeKeep — Soroban Habit Accountability Staking",
-  description: "Peer-verified habit and goal accountability staking app on Stellar Soroban",
+  title: "PledgeKeep",
+  description: "Peer-verified goal pledges on Stellar Testnet",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
-  return (
-    <html lang="en">
-      <body style={{ margin: 0, background: "#f8fafc", color: "#0f172a" }}>{children}</body>
-    </html>
-  );
+export default function RootLayout({ children }: { children: ReactNode }) {
+  return <html lang="en"><body>{children}</body></html>;
 }

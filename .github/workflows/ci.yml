@@ -1,18 +1,40 @@
-name: CI
+name: Verify PledgeKeep
 
 on:
   push:
-    branches: [main]
   pull_request:
-    branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
-  soroban-contract:
-    runs-on: ubuntu-latest
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          targets: wasm32v1-none
-      - run: cargo test
-      - run: cargo build --manifest-path contracts/pledgekeep/Cargo.toml --target wasm32v1-none --release
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.95.0 --profile minimal --target wasm32v1-none --component rustfmt,clippy
+      - name: Install Stellar CLI 28.1.0
+        shell: bash
+        run: |
+          archive=stellar-cli-28.1.0-x86_64-unknown-linux-gnu.tar.gz
+          install_dir="$RUNNER_TEMP/stellar-cli"
+          mkdir -p "$install_dir"
+          curl --fail --silent --show-error --location \
+            "https://github.com/stellar/stellar-cli/releases/download/v28.1.0/$archive" \
+            --output "$install_dir/$archive"
+          cd "$install_dir"
+          echo "c1680deee94301d33ada7a17f98411e642a4248c727afbd2e43050d345746462  $archive" | sha256sum --check
+          tar -xzf "$archive"
+          stellar_path="$(find "$install_dir" -name stellar -type f -executable -print -quit)"
+          test -n "$stellar_path"
+          dirname "$stellar_path" >> "$GITHUB_PATH"
+      - run: ./scripts/verify-all.sh

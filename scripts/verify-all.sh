@@ -1,19 +1,37 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$ROOT_DIR"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+export NEXT_TELEMETRY_DISABLED=1
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
 
-export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-/home/mxr/.cache/soroban29-target}"
+git rev-parse HEAD
+git status --short
+rustc --version
+stellar --version
+node --version
+npm --version
 
-echo "1/3 Running PledgeKeep Soroban contract unit & auth-failure tests..."
-cargo test -j 2
-rm -rf test_snapshots contracts/pledgekeep/test_snapshots
+for script in scripts/*.sh; do
+    bash -n "$script"
+done
 
-echo "2/3 Building optimized wasm32v1-none contract via stellar contract build..."
-stellar contract build
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+bash scripts/build-wasm.sh
+export PLEDGEKEEP_WASM="$PWD/target/verified-wasm/pledgekeep.wasm"
+cargo test --locked wasm_flagship_settlement_matrix -- --ignored
+stellar contract info hash --wasm "$PLEDGEKEEP_WASM"
 
-echo "3/3 Running PledgeKeep web progress, Soroban RPC, and UI tests..."
-node --test web/src/lib/*.test.mjs
+npm --prefix web ci
+npm --prefix web run typecheck
+npm --prefix web run lint
+npm --prefix web test
+if [[ -z "${PLEDGEKEEP_CHROME:-}" && ! -x /usr/bin/google-chrome ]]; then
+    node web/node_modules/playwright-core/cli.js install chromium
+fi
+npm --prefix web run test:browser
+npm --prefix web run build -- --webpack
 
-echo "All PledgeKeep verification checks passed."
+git diff --check

@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-echo "Building PledgeKeep Soroban contract WASM..."
-cargo build --manifest-path contracts/pledgekeep/Cargo.toml --target wasm32v1-none --release
-echo "WASM ready at target/wasm32v1-none/release/pledgekeep.wasm"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+stellar contract build --locked --optimize=true --out-dir target/verified-wasm
