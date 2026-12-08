@@ -33,6 +33,7 @@ The exact CI-tested optimized WASM (`18,013` bytes, SHA-256 `efc15434b966b475db2
 
 | Artifact or role | Public Stellar Testnet identifier |
 |---|---|
+| Hosted Testnet preview | [`https://starboytiimz.github.io/pledgekeep/`](https://starboytiimz.github.io/pledgekeep/) (GitHub Pages static export built from `main`) |
 | Deployed contract | [`CCU7RN4Y3NETHIP5VEOOAYFPWUUQ22RBXK6HVYVM5PNUMB66LOPKK7ES`](https://lab.stellar.org/r/testnet/contract/CCU7RN4Y3NETHIP5VEOOAYFPWUUQ22RBXK6HVYVM5PNUMB66LOPKK7ES) |
 | Deployed WASM SHA-256 | `efc15434b966b475db2f45c7397228a579d2233aef57d874367158de3e87ddf7` |
 | Circle Testnet USDC SAC | `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` (`USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`, 7 decimals) |

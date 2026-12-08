@@ -1,6 +1,7 @@
 /target
 web/node_modules
 web/.next
+web/out
 .env
 .env.local
 .env.*.local
