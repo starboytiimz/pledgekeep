@@ -38,6 +38,12 @@ stellar network settings --network testnet \
 
 There are no PledgeKeep Testnet deployment, check-in or payout receipts for this review. When available, capture the tested and executed source SHA, matching local and deployed WASM digests, deployment and asset addresses, pledge IDs, inclusion order, four role sources, exact balance snapshots and publicly queryable transaction hashes. Keep raw RPC responses with signed envelopes outside version control.
 
+An unsigned upload simulation on public Testnet at ledger 6139443 accepted the optimized artifact and returned its SHA-256, `efc15434b966b475db2f45c7397228a579d2233aef57d874367158de3e87ddf7`. The simulation built an `UploadContractWasm` operation using `stellar contract upload --network testnet --build-only --optimize=false` with the public issuer as source and the reviewed WASM as input. It decoded the RPC simulation return value as bytes and matched those bytes to the local hash. No contract instance was created. [Stellar RPC simulation reference](https://developers.stellar.org/docs/data/apis/rpc/api-reference/methods/simulateTransaction)
+
+## Toolchain selection
+
+Stellar CLI 28.1.0 built the SDK 29.0.1 contract but warned that its network settings reader did not cover Protocol 30. CLI 30.0.1 decoded the current Testnet settings and built an optimized artifact that passed the same host suite. The build records the CLI version in the artifact, so use the pinned CLI when reproducing a digest. Rust, Soroban SDK, JavaScript SDK, Freighter API and Node pins are unchanged from the baseline. [Stellar CLI release](https://github.com/stellar/stellar-cli/releases/tag/v30.0.1) · [Wallet API compatibility](https://github.com/stellar/freighter-developer-docs/blob/main/extension/installation.md)
+
 ## Historical runs
 
 | Date | Revision | Scope and result |

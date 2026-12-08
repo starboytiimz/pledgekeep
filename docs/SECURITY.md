@@ -24,6 +24,8 @@ Use GitHub's private vulnerability reporting if enabled, or reach the maintainer
 
 ## Rust dependency review
 
+The December 8 advisory refresh flagged `serde_json` in the Rust build and test tooling. The lockfile pins the patched resolution `1.0.157`. [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649.html) · [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650.html) · [RUSTSEC-2026-0659](https://rustsec.org/advisories/RUSTSEC-2026-0659.html)
+
 The lockfile now uses `curve25519-dalek` 5.1.0 for the Soroban host's direct dependency. Its Ed25519 stack still resolves 4.1.3. The advisory's affected 4.1.3 backend requires a nightly build. Verification uses stable Rust 1.95.0. [RUSTSEC-2026-0620](https://rustsec.org/advisories/RUSTSEC-2026-0620.html)
 
 The RustSec scan also reported a timing advisory for `crypto-bigint` 0.5.5 in the SDK's native host and an unmaintained `paste` build dependency. The app keeps secret keys in Freighter, and the local contract tests use isolated test authorization. The flagged cryptography packages are absent from the contract’s normal WebAssembly dependency graph. The scan covers local tooling and host code. It cannot establish the dependency configuration of an external Stellar node or wallet. [RUSTSEC-2026-0387](https://rustsec.org/advisories/RUSTSEC-2026-0387.html) · [RUSTSEC-2024-0436](https://rustsec.org/advisories/RUSTSEC-2024-0436.html)
