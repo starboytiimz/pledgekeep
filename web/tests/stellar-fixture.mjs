@@ -37,6 +37,23 @@ function transfer(from, to, amount) {
   });
 }
 
+export function attestation({ contract = contractId, id, referee, count, time, proof }) {
+  const fields = [
+    ["completed_checkins", val(count, "u32")],
+    ...(proof ? [["proof_hash", xdr.ScVal.scvBytes(proof)]] : []),
+    ["referee", val(referee, "address")],
+    ["timestamp", val(BigInt(time), "u64")],
+  ];
+  return new xdr.ContractEvent({
+    ext: xdr.ExtensionPoint.v0(), type: xdr.ContractEventType.contract,
+    contractId: new xdr.ContractId(StrKey.decodeContract(contract)),
+    body: xdr.ContractEventBody.v0(new xdr.ContractEventV0({
+      topics: [val(proof ? "proof_checkin_recorded" : "checkin_recorded", "symbol"), val(id, "u64")],
+      data: xdr.ScVal.scvMap(fields.map(([key, value]) => new xdr.ScMapEntry({ key: val(key, "symbol"), val: value }))),
+    })),
+  });
+}
+
 function view(pledge, now) {
   const fields = {
     id: "u64", owner: "address", referee: "address", forfeit_recipient: "address", token: "address",
@@ -52,7 +69,7 @@ export function fixture() {
   const state = {
     parties, wallet: parties[0], network: Networks.TESTNET, installed: true, decline: "",
     offline: false, pending: false, fail: false, sends: 0, signatures: 0, now: 1800000000n,
-    pledges: new Map(), receipts: [],
+    pledges: new Map(), receipts: [], waitForSignature: null,
   };
   const history = new Map();
   function invokeAction(tx, apply = false) {
@@ -72,10 +89,12 @@ export function fixture() {
       if (apply) state.pledges.set(id, { id, owner, referee, forfeit_recipient, token, stake, title, required_checkins, deadline, status: 0, completed_checkins: 0 });
       return { value: val(id, "u64"), event: transfer(owner, contractId, stake) };
     }
-    if (name === "record_checkin") {
+    if (name === "record_checkin" || name === "record_checkin_with_proof") {
       const count = pledge.completed_checkins + 1;
+      if (args[1] !== count) throw new Error("Incorrect check-in sequence");
       if (apply) pledge.completed_checkins = count;
-      return { value: val(count, "u32") };
+      return { value: val(count, "u32"),
+        event: attestation({ id: args[0], count, referee: tx.source, time: state.now, proof: args[2] }) };
     }
     if (name !== "claim_refund" && name !== "settle_forfeit") throw new Error("Unexpected method " + name);
     const refund = name === "claim_refund";
@@ -122,12 +141,13 @@ export function fixture() {
       const { id, method, params } = route.request().postDataJSON();
       await route.fulfill({ json: { id, jsonrpc: "2.0", result: handle(method, params) } });
     });
-    await context.exposeBinding("fixtureFreighter", (_, request) => {
+    await context.exposeBinding("fixtureFreighter", async (_, request) => {
       const publicKey = state.wallet.publicKey();
       const networkDetails = { network: "TESTNET", networkPassphrase: state.network };
       if (request.type === state.decline) return { apiError: { code: -4, message: "The user rejected this request." } };
       if (request.type === "SUBMIT_TRANSACTION") {
         if (request.accountToSign !== publicKey || request.networkPassphrase !== state.network) throw Error("Wrong signer or network");
+        await state.waitForSignature;
         const tx = TransactionBuilder.fromXDR(request.transactionXdr, state.network);
         tx.sign(state.wallet);
         state.signatures++;

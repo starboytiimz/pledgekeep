@@ -51,6 +51,10 @@ async function dashboard(t) {
   t.after(() => context.close());
   const { state, attach } = fixture();
   await attach(context);
+  return { state, ...await dashboardTab(t, context, state), context };
+}
+
+async function dashboardTab(t, context, state) {
   const page = await context.newPage();
   const errors = [];
   page.setDefaultTimeout(15000);
@@ -76,7 +80,7 @@ async function dashboard(t) {
     await button("Review pledge").click();
     await page.getByRole("article", { name: "Review pledge terms" }).waitFor();
   }
-  return { state, page, button, visible, connect, review };
+  return { page, button, visible, connect, review };
 }
 
 test("dashboard handles missing wallet, declined access, network mismatch and unavailable RPC", async t => {
@@ -109,6 +113,27 @@ test("review, wallet cancellation and failed execution leave the dashboard empty
   await button("Sign and lock stake").click(); await visible("Execution failed");
   assert.equal(await page.getByRole("heading", { name: /Study with a peer/ }).count(), 0);
   assert.equal(state.sends, 1);
+});
+
+test("two tabs sharing browser storage can submit only one in-flight pledge", async t => {
+  const first = await dashboard(t);
+  const second = await dashboardTab(t, first.context, first.state);
+  await first.connect(); await first.review();
+  await second.connect(); await second.review();
+  let release;
+  first.state.waitForSignature = new Promise(resolve => { release = resolve; });
+  try {
+    await first.button("Sign and lock stake").click();
+    await first.visible("Transaction · awaiting signature");
+    await second.button("Sign and lock stake").click();
+    await second.visible("Another PledgeKeep tab is handling a transaction.");
+    assert.equal(first.state.sends, 0);
+  } finally {
+    release();
+  }
+  await first.visible("Stake locked. Verified pledge #1");
+  assert.equal(first.state.signatures, 1);
+  assert.equal(first.state.sends, 1);
 });
 
 test("real dashboard resumes a pending hash and renders both settlement outcomes from RPC", async t => {

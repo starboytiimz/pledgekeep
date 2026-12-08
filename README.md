@@ -1,6 +1,6 @@
 # PledgeKeep
 
-A study partner can verify that you showed up. PledgeKeep lets you attach a financial commitment to that agreement. Set a goal and lock a stake in Stellar Testnet USDC. Your partner records check-ins as the referee, and the contract enforces the refund or forfeiture.
+PledgeKeep is a peer-attested commitment and escrow app on Stellar. It is for study partners and other peers who can agree on observable check-ins. The owner locks Testnet USDC against a goal, a designated referee records check-ins, and Soroban enforces the refund or forfeiture terms.
 
 1. Connect Freighter on Stellar Testnet and lock a stake with a deadline and a check-in target.
 2. Share the pledge ID with the referee, who opens it and signs each check-in.
@@ -11,7 +11,7 @@ Stellar provides the asset and transaction receipts. Soroban applies the same au
 
 ## Run the review checks
 
-Install Rust through rustup, Stellar CLI 28.1.0 and Node 22.23.5. The browser tests use installed Chrome or download Chromium. Run the command from the repository root. [Stellar CLI download](https://github.com/stellar/stellar-cli/releases/tag/v28.1.0)
+Install Rust through rustup, Stellar CLI 30.0.1 and Node 22.23.5. The browser tests use installed Chrome or download Chromium. Run the command from the repository root. [Stellar CLI download](https://github.com/stellar/stellar-cli/releases/tag/v30.0.1)
 
 ```bash
 ./scripts/verify-all.sh
@@ -33,14 +33,16 @@ npm --prefix web ci
 npm --prefix web run dev
 ```
 
-After connecting, the dashboard loads your pledge IDs and opens the latest pledge. Referees and settlement callers can open a shared pledge ID. The owner reviews the terms before signing. The app waits for execution, reads the pledge again and checks the USDC transfer for custody and payouts. The Testnet guide covers deployment, funding and verification of both outcomes. [Testnet procedure](docs/DEPLOYMENT.md)
+After connecting, the dashboard loads your pledge IDs and opens the latest pledge. Share the deployment and confirmed pledge ID with your referee. Referees and settlement callers can open a shared pledge ID. The owner reviews the terms before signing. The app waits for execution, reads the pledge again and checks the USDC transfer for custody and payouts. The Testnet guide covers deployment, funding and verification of both outcomes. [Testnet procedure](docs/DEPLOYMENT.md)
 
 | Status | Scope |
 |---|---|
 | Implemented | Testnet Freighter integration, custody, referee check-ins, owner refunds, and permissionless forfeiture. |
 | Tested locally | Native contract behavior, optimized WASM with an isolated Stellar Asset Contract, client transaction flow against an RPC test double, and real Chromium interactions with controlled Freighter and RPC transports. |
-| Checked on Testnet | Circle USDC asset identity and decimal scale through read-only calls. PledgeKeep deployment and end-to-end transaction evidence are pending. |
+| Checked on Testnet | Circle USDC asset identity and decimal scale, verified deployment (`CCU7RN4Y3NETHIP5VEOOAYFPWUUQ22RBXK6HVYVM5PNUMB66LOPKK7ES`) matching the CI-tested WASM SHA-256, both four-account flagship scenarios (1 USDC refund and 2 USDC third-party forfeit, CLI-signed) and a live Varial (Freighter) browser-extension `create_pledge` receipt (Pledge `#3`), all independently verified. See [docs/EVIDENCE.md](docs/EVIDENCE.md#testnet-proof-status). A hosted app URL remains unexecuted. |
 | Unsupported | Mainnet, arbitrary assets, automatic settlement, dispute handling and browser signing for changes to existing terms. |
+
+Accountability groups and commitment products also help peers follow through. PledgeKeep’s specific workflow lets a wallet owner commit their own Stellar USDC up front, then gives both parties public receipts for custody and settlement. [Comparison and proposed pilot](docs/PRODUCT_REVIEW.md)
 
 See the [architecture](docs/ARCHITECTURE.md), [security model](docs/SECURITY.md), [known limitations](docs/KNOWN_LIMITATIONS.md), and [contributor guide](CONTRIBUTING.md).
 

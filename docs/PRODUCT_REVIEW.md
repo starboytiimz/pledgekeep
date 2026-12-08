@@ -34,18 +34,3 @@ Keep optional feedback private. Publish aggregate counts only with consent. No p
 3. Recover a completed stake and use an unrelated account to forfeit a different stake. Compare each receipt and the three asset balances.
 4. Match the deployment's WASM hash to a pinned source revision. Open the hosted CI run for that revision and confirm it runs the WASM matrix and frontend checks.
 5. Keep product demand separate from working software. The potential audience above is a hypothesis.
-
-## Review assessment
-
-Scores are an engineering judgment about the local working tree. The competition score measures exposure to alternatives, with 10 indicating the greatest exposure.
-
-| Dimension | Score | Basis |
-|---|---:|---|
-| Stellar relevance | 9 | Freighter signatures, Testnet USDC custody and both Soroban settlement paths are central. |
-| Greenfield | 7 | The repository history shows the goal and referee lifecycle developing in its own contract. Global novelty is unverified. |
-| Flagship demonstrability | 7 | A reviewer can reproduce both local WASM outcomes and the dashboard workflow. Live wallet receipts are outstanding. |
-| External validation | 1 | A study group is a plausible audience. No participants, interviews or repeat use have been documented. |
-| Contributor surface | 7 | The contributor guide identifies cross-tab signing, archived-state recovery and event history work, with modules and acceptance criteria. |
-| Technical depth | 8 | The tests exercise nested custody authorization, collateral balances, time boundaries, storage, replay rejection and receipt verification. |
-| Competition risk | 6 | Stellar escrow products already offer conditional custody and approvals. The personal goal, repeated referee check-ins and missed-goal payout give PledgeKeep a distinct workflow. |
-| Product maturity potential | 6 | The flagship has bounded contract terms and recoverable transactions. Referee availability, wallet friction and demand remain open questions. |

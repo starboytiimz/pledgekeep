@@ -21,7 +21,7 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 bash scripts/build-wasm.sh
 export PLEDGEKEEP_WASM="$PWD/target/verified-wasm/pledgekeep.wasm"
-cargo test --locked wasm_flagship_settlement_matrix -- --ignored
+cargo test --locked wasm_ -- --ignored
 stellar contract info hash --wasm "$PLEDGEKEEP_WASM"
 
 npm --prefix web ci

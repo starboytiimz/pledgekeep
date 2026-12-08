@@ -60,9 +60,9 @@ fn test_completed_goal_refunds_owner() {
         Err(Ok(PledgeError::GoalNotCompleted))
     );
 
-    client.record_checkin(&id);
-    client.record_checkin(&id);
-    client.record_checkin(&id);
+    client.record_checkin(&id, &1);
+    client.record_checkin(&id, &2);
+    client.record_checkin(&id, &3);
 
     let refunded = client.claim_refund(&id);
     assert_eq!(refunded, 50_0000000);
@@ -99,12 +99,12 @@ fn test_missed_deadline_forfeits_stake_to_recipient() {
         Err(Ok(PledgeError::DeadlineNotReached))
     );
 
-    client.record_checkin(&id); // Only 1 of 5
+    client.record_checkin(&id, &1); // Only 1 of 5
     env.ledger().with_mut(|l| l.timestamp = 15_001);
 
     // Late check-in must be rejected
     assert_eq!(
-        client.try_record_checkin(&id),
+        client.try_record_checkin(&id, &1),
         Err(Ok(PledgeError::DeadlinePassed))
     );
 
@@ -165,7 +165,7 @@ fn test_owner_pledge_listing_and_proof_hash_checkin() {
     assert_eq!(owned.get(0), Some(id));
 
     let proof = BytesN::from_array(&env, &[0xAB; 32]);
-    let count = client.record_checkin_with_proof(&id, &proof);
+    let count = client.record_checkin_with_proof(&id, &1, &proof);
     assert_eq!(count, 1);
     assert_eq!(client.get_pledge(&id).last_proof_hash, Some(proof));
 }
@@ -249,7 +249,7 @@ fn test_cancel_unstarted_pledge_and_block_after_checkin() {
     );
     let new_charity = Address::generate(&env);
     client.update_forfeit_recipient(&id2, &new_charity);
-    client.record_checkin(&id2);
+    client.record_checkin(&id2, &1);
     assert_eq!(
         client.try_cancel_unstarted_pledge(&id2),
         Err(Ok(PledgeError::TermsLocked))
@@ -285,7 +285,7 @@ fn test_auth_failure_unauthorized_record_checkin_panics() {
 
     // Clear mocked auths so Soroban host enforces referee.require_auth()
     env.set_auths(&[]);
-    client.record_checkin(&id);
+    client.record_checkin(&id, &1);
 }
 
 #[test]
@@ -309,7 +309,7 @@ fn test_auth_failure_unauthorized_claim_refund_panics() {
         &1,
         &20_000,
     );
-    client.record_checkin(&id);
+    client.record_checkin(&id, &1);
 
     env.set_auths(&[]);
     client.claim_refund(&id);
@@ -395,9 +395,74 @@ fn test_contract_events_emitted_and_invalid_pledge_inputs_rejected() {
         &1,
         &60_000,
     );
-    client.record_checkin(&id);
+    client.record_checkin(&id, &1);
     client.claim_refund(&id);
     assert!(!env.events().all().events().is_empty());
+}
+
+#[test]
+fn invalid_terms_move_no_stake_and_leave_the_owner_index_empty() {
+    let env = Env::default();
+    env.ledger().set_timestamp(100);
+    env.mock_all_auths();
+    let (client, asset, token, admin) = setup(&env);
+    let (owner, referee, recipient) = (
+        Address::generate(&env),
+        Address::generate(&env),
+        Address::generate(&env),
+    );
+    admin.mint(&owner, &100);
+    let create = |stake, title: String, target, deadline| {
+        client.try_create_pledge(
+            &owner, &referee, &recipient, &asset, &stake, &title, &target, &deadline,
+        )
+    };
+    let title = String::from_str(&env, "Study");
+    for stake in [i128::MIN, 0, i128::from(i64::MAX) + 1, i128::MAX] {
+        assert_eq!(
+            create(stake, title.clone(), 1, 200),
+            Err(Ok(PledgeError::InvalidStake))
+        );
+    }
+    for target in [0, 101, u32::MAX] {
+        assert_eq!(
+            create(1, title.clone(), target, 200),
+            Err(Ok(PledgeError::InvalidGoalTarget))
+        );
+    }
+    for deadline in [100, 101 + MAX_DURATION, u64::MAX] {
+        assert_eq!(
+            create(1, title.clone(), 1, deadline),
+            Err(Ok(PledgeError::InvalidDeadline))
+        );
+    }
+    for invalid in ["", " \n\t", "\u{3000}", &"é".repeat(61)] {
+        assert_eq!(
+            create(1, String::from_str(&env, invalid), 1, 200),
+            Err(Ok(PledgeError::InvalidTitle))
+        );
+    }
+    assert_eq!(
+        client.try_create_pledge(
+            &owner,
+            &referee,
+            &client.address,
+            &asset,
+            &1,
+            &title,
+            &1,
+            &200
+        ),
+        Err(Ok(PledgeError::InvalidParty))
+    );
+    assert_eq!(
+        client.try_create_pledge(&owner, &referee, &referee, &asset, &1, &title, &1, &200),
+        Err(Ok(PledgeError::InvalidParty))
+    );
+    assert_eq!(token.balance(&owner), 100);
+    assert_eq!(token.balance(&client.address), 0);
+    assert_eq!(client.total_pledges(), 0);
+    assert_eq!(client.owner_pledge_count(&owner), 0);
 }
 
 #[test]
@@ -428,13 +493,13 @@ fn test_completed_pledge_cannot_be_forfeited_or_checked_in_again() {
         client.try_settle_forfeit(&id),
         Err(Ok(PledgeError::DeadlineNotReached))
     );
-    assert_eq!(client.record_checkin(&id), 1);
+    assert_eq!(client.record_checkin(&id, &1), 1);
     assert_eq!(
-        client.try_record_checkin(&id),
+        client.try_record_checkin(&id, &1),
         Err(Ok(PledgeError::GoalAlreadyCompleted))
     );
     assert_eq!(
-        client.try_record_checkin_with_proof(&id, &BytesN::from_array(&env, &[1; 32])),
+        client.try_record_checkin_with_proof(&id, &1, &BytesN::from_array(&env, &[1; 32])),
         Err(Ok(PledgeError::GoalAlreadyCompleted))
     );
     env.ledger().set_timestamp(201);
@@ -725,7 +790,7 @@ fn test_checkin_and_maintenance_renew_storage_but_reads_do_not() {
         soroban_sdk::vec![&env, first, second]
     );
     assert_eq!(ttls(), (aged, aged, aged));
-    client.record_checkin(&first);
+    client.record_checkin(&first, &1);
     assert_eq!(ttls(), (TTL_EXTEND_TO, TTL_EXTEND_TO, TTL_EXTEND_TO));
 
     env.ledger().set_sequence_number(TTL_EXTEND_TO - 10);
@@ -764,6 +829,10 @@ fn test_attestation_events_keep_previous_commitments_and_identity() {
     );
     let first = BytesN::from_array(&env, &[1; 32]);
     let second = BytesN::from_array(&env, &[2; 32]);
+    assert_eq!(
+        client.try_record_checkin(&id, &2),
+        Err(Ok(PledgeError::UnexpectedCheckinSequence))
+    );
     let expected = |count, timestamp, proof| ProofCheckinRecorded {
         pledge_id: id,
         completed_checkins: count,
@@ -772,9 +841,9 @@ fn test_attestation_events_keep_previous_commitments_and_identity() {
         proof_hash: proof,
     };
     let mut previous_event = None;
-    for (count, timestamp, hash) in [(1, 111, first), (2, 112, second.clone())] {
+    for (count, timestamp, hash) in [(1, 111, first.clone()), (2, 112, second.clone())] {
         env.ledger().set_timestamp(timestamp);
-        client.record_checkin_with_proof(&id, &hash);
+        client.record_checkin_with_proof(&id, &count, &hash);
         let log = env.events().all();
         let event = log.events().iter().last().unwrap();
         let ContractEventBody::V0(body) = &event.body;
@@ -801,7 +870,17 @@ fn test_attestation_events_keep_previous_commitments_and_identity() {
         assert_ne!(previous_event.as_ref(), Some(event));
         previous_event = Some(event.clone());
     }
-    client.record_checkin(&id);
+    assert_eq!(
+        client.try_record_checkin(&id, &2),
+        Err(Ok(PledgeError::UnexpectedCheckinSequence))
+    );
+    assert_eq!(
+        client.try_record_checkin_with_proof(&id, &3, &first),
+        Err(Ok(PledgeError::DuplicateProof))
+    );
+    assert_eq!(client.get_pledge(&id).completed_checkins, 2);
+    assert_eq!(client.get_pledge(&id).proof_hashes.len(), 2);
+    client.record_checkin(&id, &3);
     assert_eq!(client.get_pledge(&id).last_proof_hash, Some(second));
     assert_eq!(
         client.try_update_referee(&id, &Address::generate(&env)),
@@ -815,9 +894,7 @@ fn wasm_flagship_settlement_matrix() {
     use soroban_sdk::testutils::{Deployer, MockAuth, MockAuthInvoke};
     use soroban_sdk::IntoVal;
 
-    let path = std::env::var("PLEDGEKEEP_WASM")
-        .expect("PLEDGEKEEP_WASM must point to the optimized artifact");
-    let wasm = std::fs::read(path).expect("read optimized WASM");
+    let wasm = optimized_wasm();
     let env = Env::default();
     env.ledger().with_mut(|ledger| {
         ledger.sequence_number = 1;
@@ -825,7 +902,9 @@ fn wasm_flagship_settlement_matrix() {
         ledger.max_entry_ttl = TTL_EXTEND_TO + 1;
     });
     let issuer = Address::generate(&env);
-    let asset = env.register_stellar_asset_contract_v2(issuer).address();
+    let sac = env.register_stellar_asset_contract_v2(issuer);
+    sac.issuer().set_flag(IssuerFlags::RevocableFlag);
+    let asset = sac.address();
     let contract = env.register(&wasm[..], (&asset,));
     let client = PledgeKeepContractClient::new(&env, &contract);
     let token = TokenClient::new(&env, &asset);
@@ -856,8 +935,12 @@ fn wasm_flagship_settlement_matrix() {
             assert_eq!(client.get_pledge_view(&id).0.required_checkins, target);
 
             env.set_auths(&[]);
-            assert!(client.try_record_checkin(&id).is_err());
+            assert!(client.try_record_checkin(&id, &1).is_err());
             assert_eq!(client.get_pledge(&id).completed_checkins, 0);
+            assert_eq!(
+                client.try_claim_refund(&id),
+                Err(Ok(PledgeError::GoalNotCompleted))
+            );
             for next in 1..=achieved {
                 assert_eq!(
                     client
@@ -866,11 +949,11 @@ fn wasm_flagship_settlement_matrix() {
                             invoke: &MockAuthInvoke {
                                 contract: &contract,
                                 fn_name: "record_checkin",
-                                args: (&id,).into_val(&env),
+                                args: (&id, &next).into_val(&env),
                                 sub_invokes: &[]
                             },
                         }])
-                        .record_checkin(&id),
+                        .record_checkin(&id, &next),
                     next
                 );
             }
@@ -904,6 +987,18 @@ fn wasm_flagship_settlement_matrix() {
                 env.mock_all_auths();
                 token.burn(&owner, &stake);
             } else {
+                if target == 2 && achieved == 1 {
+                    env.mock_all_auths();
+                    admin.set_authorized(&recipient, &false);
+                    env.set_auths(&[]);
+                    assert!(client.try_settle_forfeit(&id).is_err());
+                    assert_eq!(client.get_pledge(&id).status, PledgeStatus::Active);
+                    assert_eq!(client.get_pledge(&id).forfeit_recipient, recipient);
+                    assert_eq!(token.balance(&contract), stake);
+                    env.mock_all_auths();
+                    admin.set_authorized(&recipient, &true);
+                    env.set_auths(&[]);
+                }
                 assert_eq!(client.settle_forfeit(&id), stake);
                 assert!(env.auths().is_empty());
                 assert_eq!(client.get_pledge(&id).status, PledgeStatus::Forfeited);
@@ -934,6 +1029,162 @@ fn wasm_flagship_settlement_matrix() {
         env.deployer().get_contract_code_ttl(&contract),
         TTL_EXTEND_TO
     );
+}
+
+fn optimized_wasm() -> std::vec::Vec<u8> {
+    let path = std::env::var("PLEDGEKEEP_WASM")
+        .expect("PLEDGEKEEP_WASM must point to the optimized artifact");
+    std::fs::read(path).expect("read optimized WASM")
+}
+
+#[test]
+#[ignore = "run by scripts/verify-all.sh against the optimized WASM build"]
+fn wasm_archived_pledges_restore_with_original_state() {
+    use soroban_env_host::{
+        budget::Budget,
+        e2e_invoke::{invoke_host_function_in_recording_mode, RecordingInvocationAuthMode},
+    };
+    use soroban_sdk::{
+        testutils::{storage::Persistent, Deployer},
+        xdr::{
+            AccountId, HostFunction, InvokeContractArgs, LedgerKey, PublicKey, ScAddress, ScVal,
+            Uint256,
+        },
+        IntoVal, TryFromVal,
+    };
+    use std::rc::Rc;
+
+    let env = Env::default();
+    env.ledger().set_sequence_number(1);
+    env.ledger().set_timestamp(100);
+    env.mock_all_auths();
+    let asset = env
+        .register_stellar_asset_contract_v2(Address::generate(&env))
+        .address();
+    let contract = env.register(&optimized_wasm()[..], (&asset,));
+    let owner = Address::generate(&env);
+    let referee = Address::generate(&env);
+    let recipient = Address::generate(&env);
+    let client = PledgeKeepContractClient::new(&env, &contract);
+    StellarAssetClient::new(&env, &asset).mint(&owner, &30);
+    let create = |stake| {
+        client.create_pledge(
+            &owner,
+            &referee,
+            &recipient,
+            &asset,
+            &stake,
+            &String::from_str(&env, "Archival"),
+            &1,
+            &200,
+        )
+    };
+    let terminal = create(10);
+    let active = create(20);
+    env.ledger().set_timestamp(201);
+    env.set_auths(&[]);
+    assert_eq!(client.settle_forfeit(&terminal), 10);
+
+    let mut snapshot = env.to_ledger_snapshot();
+    snapshot.sequence_number = 2 + TTL_EXTEND_TO;
+    snapshot.timestamp = u64::from(snapshot.sequence_number) + 201;
+    let contract_sc: ScAddress = contract.clone().into();
+    let storage_key = |key: DataKey| {
+        let value: soroban_sdk::Val = key.into_val(&env);
+        ScVal::try_from_val(&env, &value).unwrap()
+    };
+    let keys = [
+        ScVal::LedgerKeyContractInstance,
+        storage_key(DataKey::Pledge(active)),
+        storage_key(DataKey::OwnerPledges(owner.clone())),
+        storage_key(DataKey::Pledge(terminal)),
+    ];
+    for key in &keys {
+        assert!(snapshot.entries().into_iter().any(|(entry, (_, ttl))| {
+            matches!(entry.as_ref(), LedgerKey::ContractData(data)
+                if data.contract == contract_sc && &data.key == key)
+                && ttl.is_some_and(|ttl| ttl < snapshot.sequence_number)
+        }));
+    }
+
+    let simulation = invoke_host_function_in_recording_mode(
+        &Budget::default(),
+        false,
+        &HostFunction::InvokeContract(InvokeContractArgs {
+            contract_address: contract_sc.clone(),
+            function_name: "settle_forfeit".try_into().unwrap(),
+            args: std::vec![ScVal::U64(active)].try_into().unwrap(),
+        }),
+        &AccountId(PublicKey::PublicKeyTypeEd25519(Uint256([7; 32]))),
+        RecordingInvocationAuthMode::Enforcing(std::vec![]),
+        snapshot.ledger_info(),
+        Rc::new(snapshot.clone()),
+        [0; 32],
+        &mut std::vec![],
+    )
+    .unwrap();
+    assert!(simulation.invoke_result.is_ok());
+    let restored = || {
+        simulation
+            .restored_rw_entry_indices
+            .iter()
+            .map(|index| &simulation.resources.footprint.read_write[*index as usize])
+    };
+    for key in &keys[..3] {
+        assert!(
+            restored().any(|entry| matches!(entry, LedgerKey::ContractData(data)
+            if data.contract == contract_sc && &data.key == key))
+        );
+    }
+    assert!(restored().any(|entry| matches!(entry, LedgerKey::ContractCode(_))));
+
+    let restored_env = Env::from_ledger_snapshot(snapshot);
+    let address = |account: Address| {
+        let value = ScVal::Address(account.into());
+        Address::try_from_val(&restored_env, &value).unwrap()
+    };
+    let (contract, asset, owner, recipient) = (
+        address(contract),
+        address(asset),
+        address(owner),
+        address(recipient),
+    );
+    let client = PledgeKeepContractClient::new(&restored_env, &contract);
+    let token = TokenClient::new(&restored_env, &asset);
+    assert_eq!(
+        client.try_settle_forfeit(&terminal),
+        Err(Ok(PledgeError::PledgeNotActive))
+    );
+    assert_eq!(token.balance(&recipient), 10);
+    assert_eq!(token.balance(&contract), 20);
+    assert_eq!(client.settle_forfeit(&active), 20);
+    assert_eq!(
+        client.try_settle_forfeit(&active),
+        Err(Ok(PledgeError::PledgeNotActive))
+    );
+    assert_eq!(token.balance(&recipient), 30);
+    assert_eq!(token.balance(&contract), 0);
+    assert_eq!(token.balance(&owner), 0);
+    assert_eq!(client.total_pledges(), 2);
+    assert_eq!(
+        client.list_owner_pledges(&owner),
+        soroban_sdk::vec![&restored_env, terminal, active]
+    );
+    assert_eq!(client.get_pledge(&terminal).status, PledgeStatus::Forfeited);
+    assert_eq!(client.get_pledge(&active).forfeit_recipient, recipient);
+    assert_eq!(
+        restored_env.deployer().get_contract_code_ttl(&contract),
+        TTL_EXTEND_TO
+    );
+    restored_env.as_contract(&contract, || {
+        assert_eq!(
+            restored_env
+                .storage()
+                .persistent()
+                .get_ttl(&DataKey::Pledge(active)),
+            TTL_EXTEND_TO
+        );
+    });
 }
 
 #[test]
@@ -993,7 +1244,7 @@ fn concurrent_stakes_survive_max_duration_and_terminal_records_remain_readable()
     );
     env.ledger().set_sequence_number(1 + MAX_DURATION as u32);
     env.ledger().set_timestamp(deadline);
-    client.record_checkin(&one);
+    client.record_checkin(&one, &1);
     assert_eq!(client.claim_refund(&one), 40);
     assert_eq!(token.balance(&client.address), 50);
     env.ledger().set_sequence_number(1 + TTL_THRESHOLD);
@@ -1010,6 +1261,46 @@ fn concurrent_stakes_survive_max_duration_and_terminal_records_remain_readable()
     );
     assert_eq!(client.get_pledge(&one).status, PledgeStatus::Completed);
     assert_eq!(client.get_pledge(&two).status, PledgeStatus::Forfeited);
+}
+
+#[test]
+fn owner_limit_counts_terminal_pledges_after_index_restoration() {
+    let env = Env::default();
+    env.ledger().set_sequence_number(1);
+    env.ledger().set_timestamp(100);
+    env.mock_all_auths();
+    let (client, asset, token, admin) = setup(&env);
+    let (owner, referee, recipient) = (
+        Address::generate(&env),
+        Address::generate(&env),
+        Address::generate(&env),
+    );
+    admin.mint(&owner, &1);
+    let title = String::from_str(&env, "Study");
+    for id in 1..=u64::from(MAX_OWNER_PLEDGES) {
+        assert_eq!(
+            client.create_pledge(&owner, &referee, &recipient, &asset, &1, &title, &1, &200),
+            id
+        );
+        assert_eq!(client.cancel_unstarted_pledge(&id), 1);
+    }
+    let new_pledge = |deadline| {
+        client.try_create_pledge(
+            &owner, &referee, &recipient, &asset, &1, &title, &1, &deadline,
+        )
+    };
+    assert_eq!(new_pledge(200), Err(Ok(PledgeError::OwnerPledgeLimit)));
+    env.ledger().set_sequence_number(TTL_EXTEND_TO + 2);
+    let now = u64::from(env.ledger().sequence()) + 100;
+    env.ledger().set_timestamp(now);
+    assert_eq!(
+        new_pledge(now + 100),
+        Err(Ok(PledgeError::OwnerPledgeLimit))
+    );
+    assert_eq!(client.owner_pledge_count(&owner), MAX_OWNER_PLEDGES);
+    assert_eq!(client.get_pledge(&1).status, PledgeStatus::Canceled);
+    assert_eq!(token.balance(&owner), 1);
+    assert_eq!(token.balance(&client.address), 0);
 }
 
 #[test]
@@ -1083,16 +1374,18 @@ fn owner_authorizes_custody_and_only_current_referee_can_attest() {
     let attest = MockAuthInvoke {
         contract: &client.address,
         fn_name: "record_checkin_with_proof",
-        args: (&id, &proof).into_val(&env),
+        args: (&id, 1u32, &proof).into_val(&env),
         sub_invokes: &[],
     };
-    assert!(client
-        .mock_auths(&[MockAuth {
-            address: &old,
-            invoke: &attest
-        }])
-        .try_record_checkin_with_proof(&id, &proof)
-        .is_err());
+    for wrong_signer in [&old, &owner] {
+        assert!(client
+            .mock_auths(&[MockAuth {
+                address: wrong_signer,
+                invoke: &attest
+            }])
+            .try_record_checkin_with_proof(&id, &1, &proof)
+            .is_err());
+    }
     assert_eq!(client.get_pledge(&id).last_proof_hash, None);
     assert_eq!(
         client
@@ -1100,7 +1393,7 @@ fn owner_authorizes_custody_and_only_current_referee_can_attest() {
                 address: &new,
                 invoke: &attest
             }])
-            .record_checkin_with_proof(&id, &proof),
+            .record_checkin_with_proof(&id, &1, &proof),
         1
     );
 }
