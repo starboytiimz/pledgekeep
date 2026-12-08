@@ -39,7 +39,7 @@ After connecting, the dashboard loads your pledge IDs and opens the latest pledg
 |---|---|
 | Implemented | Testnet Freighter integration, custody, referee check-ins, owner refunds, and permissionless forfeiture. |
 | Tested locally | Native contract behavior, optimized WASM with an isolated Stellar Asset Contract, client transaction flow against an RPC test double, and real Chromium interactions with controlled Freighter and RPC transports. |
-| Checked on Testnet | Circle USDC asset identity and decimal scale through read-only calls. PledgeKeep deployment and end-to-end transaction evidence are pending. |
+| Checked on Testnet | Circle USDC asset identity and decimal scale, verified deployment (`CCU7RN4Y3NETHIP5VEOOAYFPWUUQ22RBXK6HVYVM5PNUMB66LOPKK7ES`) matching the CI-tested WASM SHA-256, and both four-account flagship scenarios (1 USDC refund and 2 USDC third-party forfeit) signed via Stellar CLI with independent receipt verification. See [docs/EVIDENCE.md](docs/EVIDENCE.md#testnet-proof-status). Real Freighter extension signing and a hosted app remain unexecuted. |
 | Unsupported | Mainnet, arbitrary assets, automatic settlement, dispute handling and browser signing for changes to existing terms. |
 
 Accountability groups and commitment products also help peers follow through. PledgeKeep’s specific workflow lets a wallet owner commit their own Stellar USDC up front, then gives both parties public receipts for custody and settlement. [Comparison and proposed pilot](docs/PRODUCT_REVIEW.md)

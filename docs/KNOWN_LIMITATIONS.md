@@ -1,6 +1,6 @@
 # Known limitations
 
-- PledgeKeep supports Stellar Testnet with Circle Testnet USDC and Freighter on a browser with Web Locks. A hosted app, successful Freighter signing and both complete on-chain scenarios still need evidence. Mainnet use is unsupported.
+- PledgeKeep supports Stellar Testnet with Circle Testnet USDC and Freighter on a browser with Web Locks. Both four-account on-chain scenarios are proven on public Stellar Testnet using Stellar CLI signing; a hosted app and real Freighter browser-extension signing still need live evidence. Mainnet use is unsupported.
 - The launch scope is one stake per pledge, up to seven days, up to 100 check-ins and up to 256 IDs per persistent owner index, including terminal pledges. The index has no pruning, and ordinary archival preserves it for restoration. The owner index discovers pledges made by the connected wallet. Referees and settlement callers need a pledge ID. The frontend does not gather joint signatures for term changes or cancellation.
 - A referee may approve dishonestly or go offline. There is no dispute process, automated proof validation or independent verification of the underlying goal.
 - There is no background expiry worker. Someone must submit the forfeit transaction. A completed stake remains refundable after the deadline.
