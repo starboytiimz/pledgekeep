@@ -1,6 +1,6 @@
 # Reproduce the flagship on Stellar Testnet
 
-The commands that fund accounts, set trustlines, deploy a contract or sign pledges require authorization from the operator. For verification alone use the receipt and read commands below. Install `jq` and `curl` for the read script.
+Install Stellar CLI 30.0.1, `jq` and `curl`. Run `./scripts/verify-all.sh` on the exact revision to deploy before signing. Prefer the verified build's SHA-256 from the exact push run. Record the git SHA and digest before starting and keep all activity on Stellar Testnet.
 
 Use independent funded Testnet accounts for Alice (owner), Bob (referee), a USDC recipient, and a fourth account (settlement caller). The fourth account must differ from all three pledge roles. Use the same Alice, Bob and recipient for both scenarios. Everyone who signs needs Testnet XLM for fees, and Alice needs at least 2 USDC. Alice and the recipient need trustlines for Circle Testnet USDC. Use Freighter or the CLI to establish those trustlines. [Circle Testnet faucet](https://faucet.circle.com/) · [Circle Testnet asset identity](https://developers.circle.com/stablecoins/usdc-contract-addresses)
 
@@ -30,6 +30,7 @@ Set the following **public** values in a shell for independent reads. Use a fres
 ```bash
 set -o pipefail
 export PLEDGEKEEP_CONTRACT_ID='paste the printed contract address'
+export PLEDGEKEEP_WASM_HASH='paste the reviewed WASM SHA-256'
 export ALICE='paste Alice public key'
 export BOB='paste referee public key'
 export RECIPIENT='paste recipient public key'
@@ -37,12 +38,12 @@ export CALLER='paste fourth account public key'
 bash scripts/read-testnet.sh | tee target/testnet-before.txt
 ```
 
-The read-only script uses an independent Stellar CLI simulation for balances and pledge state. It also records the complete RPC transaction responses under `target/` for hashes you provide. Each hash must report `SUCCESS` and match the query. Complete the checks before RPC retention removes old receipts.
+The read-only script checks the deployed hash and configured asset, then simulates balance and pledge reads independently of the browser. Each supplied hash must match a `SUCCESS` receipt. Complete the checks while RPC still retains the transactions. Raw receipts are written to private local files under `target/`. Share hashes and decoded evidence fields only.
 
 ## A. Completion and refund
 
 1. Connect Alice. Create a pledge for 1 USDC, two required check-ins and 20 minutes. Enter Bob's and the recipient's public keys. Record the confirmed creation hash and assigned pledge ID.
-2. Run `bash scripts/read-testnet.sh "$A_ID" "$A_CREATE"`. Expect `Active` with zero check-ins, Alice debited by 10,000,000 base units and custody credited by the same amount.
+2. Run `bash scripts/read-testnet.sh "$A_ID" "$A_CREATE" | tee target/testnet-refund-created.txt`. Expect `Active` with zero check-ins, Alice debited by 10,000,000 base units and custody credited by the same amount.
 3. Switch Freighter to Bob, reconnect, and open that ID. Sign two check-ins. Record both hashes. Refresh and confirm the contract reports two check-ins.
 4. Switch to Alice, reconnect, open the pledge and claim the refund. Record the confirmed refund hash.
 5. Run the independent check:
@@ -62,7 +63,7 @@ Expect `Completed`, two check-ins, Alice and custody back at baseline, and the r
 
 ## B. Missed deadline and third-party settlement
 
-1. Connect Alice. Create a separate pledge for 2 USDC, two check-ins and five minutes. Save the confirmed ID and hash. Read the new record and balances. Expect a 20,000,000 base-unit debit from Alice and a matching credit to custody.
+1. Connect Alice. Create a separate pledge for 2 USDC, two check-ins and five minutes. Save the confirmed ID and hash. Run `bash scripts/read-testnet.sh "$B_ID" "$B_CREATE" | tee target/testnet-forfeit-created.txt`. Expect a 20,000,000 base-unit debit from Alice and a matching credit to custody.
 2. Leave the pledge incomplete. After the deadline, switch to the fourth account, reconnect and open the pledge. Refresh until the displayed ledger timestamp is strictly after the deadline.
 3. Sign forfeiture and keep the confirmed hash. Run:
 
@@ -74,17 +75,31 @@ bash scripts/read-testnet.sh "$B_ID" "$B_CREATE" "$B_FORFEIT" | tee target/testn
 node web/scripts/verify-receipts.mjs forfeit "$B_ID" 20000000 "$B_CREATE" "$B_FORFEIT"
 ```
 
-The checker validates the signed envelopes, role accounts, contract ID, asset, amounts, event destinations, pledge ID, check-in return values, inclusion order and timing. Compare the printed final state and balance snapshots separately. The public RPC remains the source of the saved evidence.
+The checker validates the signed envelopes, role accounts, contract ID, asset, amounts, event destinations, pledge ID, check-in sequence, attestation event data, inclusion order and timing. Compare the printed pledge state and balance snapshots separately.
 
-Expect `Forfeited`, zero check-ins, custody back at baseline, Alice down 20,000,000 base units from baseline, and the recipient up by that amount. Verify the transaction source is the unrelated account. Attempt a read-only refund simulation from Alice:
+Expect `Forfeited`, zero check-ins, custody back at baseline, Alice down 20,000,000 base units from baseline, and the recipient up by that amount. Verify the transaction source is the unrelated account. Simulate a second forfeiture from the same caller and a refund from Alice.
 
 ```bash
+stellar --no-cache contract invoke --id "$PLEDGEKEEP_CONTRACT_ID" --network testnet \
+  --source "$CALLER" --send=no -- settle_forfeit --pledge-id "$B_ID"
 stellar --no-cache contract invoke --id "$PLEDGEKEEP_CONTRACT_ID" --network testnet \
   --source "$ALICE" --send=no -- claim_refund --pledge-id "$B_ID"
 ```
 
-Expect a contract error `PledgeNotActive` (code 6). Re-read the balances to confirm no second payout.
+Expect both attempts to return `PledgeNotActive` (code 6). Re-read the balances to confirm no second payout. These rejections are read-only simulations.
+
+## Restore an archived deployment
+
+If the browser cannot read the contract instance, confirm the contract ID and check the RPC first. If it is archived, a funded Testnet fee payer can restore the code using the reviewed hash and the instance using its contract ID. These commands submit restoration transactions.
+
+```bash
+stellar contract restore --network testnet --source pledgekeep-deployer --wasm-hash "$PLEDGEKEEP_WASM_HASH"
+stellar contract restore --network testnet --source pledgekeep-deployer --id "$PLEDGEKEEP_CONTRACT_ID"
+stellar contract info hash --network testnet --id "$PLEDGEKEEP_CONTRACT_ID"
+```
+
+Retry with a fresh simulation after the hash matches. Protocol 23+ RPC simulation can include archived pledge, owner index and SAC balance entries in the operation's restore list. If the provider returns a separate restore preamble, use Stellar CLI with the same exact invocation and a Testnet fee payer, and follow its restoration prompt. Re-read the pledge and balances before retrying any pending payout. [Stellar state archival](https://developers.stellar.org/docs/learn/fundamentals/contract-development/storage/state-archival)
 
 ## Evidence to retain
 
-Capture the source commit and working-tree status, local and deployed WASM hashes, network, deployment ID, asset code and issuer, all four public keys, pledge IDs, transaction responses, and before/after balance reads. Verify deployed bytes with `stellar contract info hash --id "$PLEDGEKEEP_CONTRACT_ID" --network testnet`. In Stellar Lab or Stellar Expert, inspect the transaction envelope, method, source and token transfer event. A browser screenshot can document the interface. Use receipts and balance reads for the execution evidence.
+Capture the reviewed and executed source SHA, clean working-tree status, network and protocol, deployment ID and transaction hash, local and deployed WASM digests, asset code and issuer, pledge IDs, and before/after balance reads. Use public addresses dedicated to Testnet roles. For each transaction, record the public hash, method, role, inclusion ledger and time, execution result, and decoded transfer or check-in event. Verify deployed bytes using `stellar contract info hash --id "$PLEDGEKEEP_CONTRACT_ID" --network testnet`. Use the hashes for independent lookup in Stellar Lab or Stellar Expert. Keep keys, raw signed envelopes and identifiable participant data out of the evidence.

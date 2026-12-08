@@ -3,7 +3,7 @@
 ## Authorization and custody
 
 - Creation requires the owner's Soroban authorization. The transfer and record creation succeed or roll back together. The owner, referee and recipient must have distinct addresses. The contract cannot be any of those parties.
-- Only the stored referee authorizes check-ins. The contract enforces the count and deadline. Only the owner can authorize a completed pledge's refund. Anyone can initiate an eligible forfeit, whose destination comes from the stored terms.
+- Only the stored referee authorizes check-ins. The signature binds the next check-in sequence. The contract enforces the count, deadline and uniqueness of supplied commitments within each pledge. Only the owner can authorize a completed pledge's refund. Anyone can initiate an eligible forfeit, whose destination comes from the stored terms.
 - Changes and cancellation require the owner, referee and recipient already on the pledge. The terms lock after the first check-in and after the original or agreed deadline. A transaction cannot overwrite a pending loss after expiry.
 - Payouts transition the pledge before transferring the asset. A failed transfer rolls back the entire invocation. A terminal pledge cannot pay again.
 - The Testnet constructor pins the asset to Circle's Stellar USDC contract. Owner stake and refunds use its seven-decimal units. The constructor rejects other network IDs apart from the zero network ID used by the isolated SDK test host. Both the USDC issuer and the custody contract are excluded as owner and payout destination. [Circle USDC addresses](https://developers.circle.com/stablecoins/usdc-contract-addresses)
@@ -18,7 +18,7 @@ The contract accepts a 32-byte commitment. A verifier with the original material
 
 The browser uses Freighter and never requests a seed phrase or secret key. Its browser configuration contains public values only. The local pending receipt holds the transaction hash and enough public action parameters to verify the result. It carries no key or signed envelope. The client checks the deployed instance’s WASM hash against the operator’s reviewed build before signing. It verifies financial movements using the executing transaction’s SAC event. The app trusts its configured RPC for simulation and ledger reads, so verify deployment identity and use a trusted endpoint.
 
-The sender and forfeit recipient depend on USDC trustlines and issuer policy. An authorized recipient at creation can later lose the ability to receive. A failed payout leaves the stake in custody for retry when the account or asset permits the transfer. The contract provides no admin override or alternate payout address for an expired pledge.
+The sender and forfeit recipient depend on USDC trustlines and issuer policy. An authorized recipient at creation can later lose the ability to receive. An owner can also lose the ability to receive a refund. A failed payout leaves the stake in custody for retry when the account or asset permits the transfer. The contract provides no admin override or alternate payout address for an expired pledge.
 
 Use GitHub's private vulnerability reporting if enabled, or reach the maintainer privately with the affected revision and deployment. Avoid publishing secrets, signed envelopes or private records.
 

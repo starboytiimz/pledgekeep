@@ -3,6 +3,7 @@ import {
   nativeToScVal, rpc, scValToNative, xdr,
 } from "@stellar/stellar-sdk";
 import { MAX_STAKE, availableActions, type PledgeStatus, type PledgeView } from "./pledgekeep";
+import { verifyAttestation, verifyTransfer } from "./receipt-events.mjs";
 
 export const NETWORK = Networks.TESTNET;
 export const USDC_ISSUER = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
@@ -98,12 +99,15 @@ export function encodeAction(action: Action, source: string, ledgerTime: number,
       ],
     };
   }
-  if (action.method === "record_checkin" && action.proof) {
+  if (action.method === "record_checkin") {
+    if (!Number.isInteger(action.previous) || action.previous < 0 || action.previous >= 100) {
+      throw new Error("Invalid check-in sequence. Refresh the pledge.");
+    }
+    const args = [id(action.id), nativeToScVal(action.previous + 1, { type: "u32" })];
+    if (!action.proof) return { method: action.method, args };
     if (!/^[a-f0-9]{64}$/i.test(action.proof)) throw new Error("A proof commitment must be a 64-digit SHA-256 hex string.");
-    return {
-      method: "record_checkin_with_proof",
-      args: [id(action.id), nativeToScVal(Uint8Array.from(action.proof.match(/../g)!, (byte) => Number.parseInt(byte, 16)))],
-    };
+    args.push(nativeToScVal(Uint8Array.from(action.proof.match(/../g)!, (byte) => Number.parseInt(byte, 16))));
+    return { method: "record_checkin_with_proof", args };
   }
   return { method: action.method, args: [id(action.id)] };
 }
@@ -312,20 +316,16 @@ export class PledgeClient {
       if (read.ledger < result.ledger) throw new Error("The state read is older than the inclusion ledger.");
       verifyInvocation(envelope, this.contract.contractId(), pending, read.pledge);
       assertOutcome(action, read.pledge, output);
-      if (action.method !== "record_checkin") {
+      const events = result.events.contractEventsXdr.flat();
+      if (action.method === "record_checkin") {
+        verifyAttestation(events, this.config.contractId, id, envelope.source,
+          action.previous + 1, result.createdAt, action.proof ?? "");
+      } else {
         const custody = this.contract.contractId();
         const from = action.method === "create_pledge" ? read.pledge.owner : custody;
         const to = action.method === "create_pledge" ? custody
           : action.method === "claim_refund" ? read.pledge.owner : read.pledge.forfeitRecipient;
-        const transfers = result.events.contractEventsXdr.flat().filter(event => {
-          if (event.type.name !== "contract" || !event.contractId
-            || StrKey.encodeContract(event.contractId.value) !== USDC_ID) return false;
-          const { topics, data } = event.body.value;
-          return topics.length >= 3 && scValToNative(topics[0]) === "transfer"
-            && scValToNative(topics[1]) === from && scValToNative(topics[2]) === to
-            && scValToNative(data) === read.pledge.stake;
-        });
-        if (transfers.length !== 1) throw new Error("Expected USDC transfer missing or ambiguous in the receipt.");
+        verifyTransfer(events, USDC_ID, from, to, read.pledge.stake);
       }
       progress("SUCCESS");
       return { outcome: "confirmed", read };
@@ -357,10 +357,7 @@ function verifyInvocation(tx: Transaction, contractId: string, record: Pending, 
     original = { ...action, stake: BigInt(action.stake) };
   } else if (action.method === "record_checkin") {
     if (tx.source !== pledge.referee) throw new Error("Check-in signer differs from the referee.");
-    // Older records saved the envelope hash but omitted the optional proof.
-    const bytes = call.args[1];
-    const proof = action.proof ?? (bytes?.type === "scvBytes" ? hex(bytes.value.value) : "");
-    original = { ...action, id: BigInt(action.id), proof };
+    original = { ...action, id: BigInt(action.id) };
   } else {
     if (action.method === "claim_refund" && tx.source !== pledge.owner) throw new Error("Refund signer differs from the owner.");
     original = { ...action, id: BigInt(action.id), stake: BigInt(action.stake) };
@@ -380,8 +377,7 @@ function assertOutcome(action: PendingAction, pledge: PledgeView, output: unknow
         && pledge.title === action.title && pledge.requiredCheckins === action.checkins) return;
       break;
     case "record_checkin":
-      if (typeof output === "number" && Number.isInteger(output) && output > action.previous
-        && pledge.completedCheckins >= output) return;
+      if (output === action.previous + 1 && pledge.completedCheckins >= output) return;
       break;
     case "claim_refund":
     case "settle_forfeit":

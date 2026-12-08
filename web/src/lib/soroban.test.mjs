@@ -4,6 +4,7 @@ import {
   Account, StrKey, Keypair, Networks, SorobanDataBuilder, TransactionBuilder, nativeToScVal, scValToNative, rpc, xdr,
 } from "@stellar/stellar-sdk";
 import { configuration, confirmTransaction, encodeAction, PledgeClient, USDC_ID } from "./soroban.ts";
+import { attestation } from "../../tests/stellar-fixture.mjs";
 
 const alice = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 1));
 const bob = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 2));
@@ -90,9 +91,13 @@ function fakeRpc({ output = val(id, "u64"), view = pledgeValue(0, 0), readLedger
       const from = transaction.method === "create_pledge" ? action.owner : config.contractId;
       const to = transaction.method === "create_pledge" ? config.contractId
         : transaction.method === "claim_refund" ? action.owner : recipient;
+      const isCheckin = transaction.method.startsWith("record_checkin");
       return execution === "SUCCESS" ? {
-        txHash: hash, status: execution, ledger: 41, returnValue: output, envelopeXdr: envelope,
-        events: { contractEventsXdr: [events ?? [transferEvent(from, to, stake)]] },
+        txHash: hash, status: execution, ledger: 41, createdAt: 199, returnValue: output, envelopeXdr: envelope,
+        events: { contractEventsXdr: [events ?? (isCheckin ? [attestation({
+          contract: config.contractId, id, referee: transaction.source, count: transaction.args[1],
+          time: 199, proof: transaction.args[2],
+        })] : [transferEvent(from, to, stake)])] },
       } : { ...failed, txHash: hash };
     },
   };
@@ -120,7 +125,7 @@ test("the USDC SAC derives from Circle's Testnet issuer and network", () => {
   assert.throws(() => encodeAction({ ...action, checkins: 0 }, action.owner, 100, 604800));
   assert.throws(() => encodeAction({ ...action, deadline: 100 }, action.owner, 100, 604800));
   assert.throws(() => encodeAction({ ...action, title: "🍋".repeat(31) }, action.owner, 100, 604800));
-  assert.throws(() => encodeAction({ method: "record_checkin", id, proof: "abcd" }, action.referee, 100, 604800));
+  assert.throws(() => encodeAction({ method: "record_checkin", id, previous: 0, proof: "abcd" }, action.referee, 100, 604800));
 });
 
 for (const scenario of [
@@ -143,6 +148,7 @@ for (const scenario of [
       assert.deepEqual(transaction().args, [source, action.referee, recipient, USDC_ID, stake, action.title, 2, 200n]);
     } else {
       assert.equal(transaction().args[0], id);
+      if (scenario.action.method === "record_checkin") assert.equal(transaction().args[1], 1);
     }
     const verified = await api.verify(source, pending, progress);
     assert.equal(verified.outcome, "confirmed");
@@ -151,6 +157,20 @@ for (const scenario of [
     assert.equal(verified.read.pledge.completedCheckins, scenario.completed);
   });
 }
+
+test("a check-in requires the matching event as well as the signed sequence and return count", async () => {
+  for (const events of [[], [attestation({ contract: config.contractId, id, referee: bob.publicKey(),
+    count: 1, time: 199, proof: Buffer.alloc(32, 0x22) })]]) {
+    const checkin = { method: "record_checkin", id, previous: 0, proof: "11".repeat(32) };
+    const { api, progress, persist } = fakeRpc({
+      output: val(1, "u32"), before: pledgeValue(0, 0, USDC_ID, 199), view: pledgeValue(0, 1), events,
+    });
+    const { pending } = await api.submit(bob.publicKey(), checkin, keySigner(bob), persist, progress);
+    const verified = await api.verify(bob.publicKey(), pending, progress);
+    assert.equal(verified.outcome, "unknown");
+    assert.match(verified.message, /check-in event/);
+  }
+});
 
 test("nonterminal send status or a send timeout is resolved by the persisted hash", async () => {
   for (const options of [{ sendStatus: "DUPLICATE" }, { sendStatus: "TRY_AGAIN_LATER" }, { sendError: true }]) {

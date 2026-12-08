@@ -94,7 +94,9 @@ impl PledgeKeepContract {
         }
         let mut title_bytes = [0; MAX_TITLE_BYTES];
         title.copy_into_slice(&mut title_bytes[..title_len]);
-        if title_bytes[..title_len].iter().all(u8::is_ascii_whitespace) {
+        let title_text = core::str::from_utf8(&title_bytes[..title_len])
+            .map_err(|_| PledgeError::InvalidTitle)?;
+        if title_text.trim().is_empty() {
             return Err(PledgeError::InvalidTitle);
         }
 
@@ -131,6 +133,7 @@ impl PledgeKeepContract {
                 deadline,
                 status: PledgeStatus::Active,
                 last_proof_hash: None,
+                proof_hashes: Vec::new(&env),
             },
         );
         PledgeCreated {
@@ -142,16 +145,17 @@ impl PledgeKeepContract {
         Ok(id)
     }
 
-    pub fn record_checkin(env: Env, pledge_id: u64) -> Result<u32, PledgeError> {
-        checkin(&env, pledge_id, None)
+    pub fn record_checkin(env: Env, pledge_id: u64, sequence: u32) -> Result<u32, PledgeError> {
+        checkin(&env, pledge_id, sequence, None)
     }
 
     pub fn record_checkin_with_proof(
         env: Env,
         pledge_id: u64,
+        sequence: u32,
         proof_hash: BytesN<32>,
     ) -> Result<u32, PledgeError> {
-        checkin(&env, pledge_id, Some(proof_hash))
+        checkin(&env, pledge_id, sequence, Some(proof_hash))
     }
 
     pub fn get_pledge(env: Env, pledge_id: u64) -> Result<Pledge, PledgeError> {
@@ -419,7 +423,12 @@ fn pay(env: &Env, pledge: &Pledge, recipient: &Address) {
     );
 }
 
-fn checkin(env: &Env, pledge_id: u64, proof: Option<BytesN<32>>) -> Result<u32, PledgeError> {
+fn checkin(
+    env: &Env,
+    pledge_id: u64,
+    sequence: u32,
+    proof: Option<BytesN<32>>,
+) -> Result<u32, PledgeError> {
     let mut pledge = active_pledge(env, pledge_id)?;
     let timestamp = env.ledger().timestamp();
     if timestamp > pledge.deadline {
@@ -429,10 +438,17 @@ fn checkin(env: &Env, pledge_id: u64, proof: Option<BytesN<32>>) -> Result<u32, 
         return Err(PledgeError::GoalAlreadyCompleted);
     }
     pledge.referee.require_auth();
-    pledge.completed_checkins += 1;
-    if let Some(hash) = proof.clone() {
-        pledge.last_proof_hash = Some(hash);
+    if sequence != pledge.completed_checkins + 1 {
+        return Err(PledgeError::UnexpectedCheckinSequence);
     }
+    if let Some(hash) = &proof {
+        if pledge.proof_hashes.contains(hash) {
+            return Err(PledgeError::DuplicateProof);
+        }
+        pledge.proof_hashes.push_back(hash.clone());
+        pledge.last_proof_hash = Some(hash.clone());
+    }
+    pledge.completed_checkins = sequence;
     save(env, &pledge);
 
     let completed_checkins = pledge.completed_checkins;

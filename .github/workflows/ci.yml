@@ -22,19 +22,40 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.95.0 --profile minimal --target wasm32v1-none --component rustfmt,clippy
-      - name: Install Stellar CLI 28.1.0
+      - name: Install Stellar CLI 30.0.1
         shell: bash
         run: |
-          archive=stellar-cli-28.1.0-x86_64-unknown-linux-gnu.tar.gz
+          archive=stellar-cli-30.0.1-x86_64-unknown-linux-gnu.tar.gz
           install_dir="$RUNNER_TEMP/stellar-cli"
           mkdir -p "$install_dir"
           curl --fail --silent --show-error --location \
-            "https://github.com/stellar/stellar-cli/releases/download/v28.1.0/$archive" \
+            "https://github.com/stellar/stellar-cli/releases/download/v30.0.1/$archive" \
             --output "$install_dir/$archive"
           cd "$install_dir"
-          echo "c1680deee94301d33ada7a17f98411e642a4248c727afbd2e43050d345746462  $archive" | sha256sum --check
+          echo "48c70074020e09af0a3ebbd2bf62d53c9aec47935e49a112d3cd90fb4e37658f  $archive" | sha256sum --check
           tar -xzf "$archive"
           stellar_path="$(find "$install_dir" -name stellar -type f -executable -print -quit)"
           test -n "$stellar_path"
           dirname "$stellar_path" >> "$GITHUB_PATH"
       - run: ./scripts/verify-all.sh
+      - name: Record the tested revision and WASM digest
+        shell: bash
+        run: |
+          cd target/verified-wasm
+          sha256sum pledgekeep.wasm > SHA256SUMS
+          {
+            printf '### PledgeKeep verification\n\n'
+            printf 'Checked-out commit `%s`\n\n' "$(git rev-parse HEAD)"
+            printf 'Workflow event `%s`\n\n' "$GITHUB_EVENT_NAME"
+            printf '```text\n'
+            cat SHA256SUMS
+            printf '```\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the tested WASM artifact
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: pledgekeep-optimized-wasm
+          path: |
+            target/verified-wasm/pledgekeep.wasm
+            target/verified-wasm/SHA256SUMS
+          if-no-files-found: error

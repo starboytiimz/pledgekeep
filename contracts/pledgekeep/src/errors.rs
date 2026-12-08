@@ -22,4 +22,6 @@ pub enum PledgeError {
     RecipientCannotReceive = 16,
     UnsupportedNetwork = 17,
     InsufficientStorageLifetime = 18,
+    UnexpectedCheckinSequence = 19,
+    DuplicateProof = 20,
 }

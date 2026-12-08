@@ -12,3 +12,4 @@ soroban-sdk = { workspace = true }
 
 [dev-dependencies]
 soroban-sdk = { workspace = true, features = ["testutils"] }
+soroban-env-host = { version = "=29.0.1", features = ["recording_mode"] }

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { Address, Asset, Keypair, Networks, StrKey, Transaction, TransactionBuilder, scValToNative, xdr } from "@stellar/stellar-sdk";
+import { verifyAttestation, verifyTransfer } from "../src/lib/receipt-events.mjs";
 
 const usdc = new Asset("USDC", "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5").contractId(Networks.TESTNET);
 
@@ -39,9 +40,12 @@ export function verifyReceipts({ scenario, id, stake, contract, owner, referee, 
     assert.equal(Address.fromScAddress(invocation.contractAddress).toString(), contract, "Wrong deployment");
     const method = invocation.functionName.toString();
     const args = invocation.args.map(scValToNative);
+    const resultCode = xdr.TransactionResult.fromXdr(result.resultXdr, "base64").result.type;
+    assert.equal(resultCode, "txSuccess", "Transaction result XDR disagrees with RPC status");
     const meta = xdr.TransactionMeta.fromXdr(result.resultMetaXdr, "base64");
     const output = scValToNative(meta.value.sorobanMeta.returnValue);
     const time = BigInt(result.createdAt);
+    const events = result.events.contractEventsXdr.flat().map(raw => xdr.ContractEvent.fromXdr(raw, "base64"));
     if (first) {
       assert.equal(method, "create_pledge");
       assert.deepEqual(args.slice(0, 5), [owner, referee, recipient, usdc, stake]);
@@ -54,8 +58,14 @@ export function verifyReceipts({ scenario, id, stake, contract, owner, referee, 
       assert.equal(args[0], id, "Receipt belongs to a different pledge");
       if (!last) {
         assert.ok(["record_checkin", "record_checkin_with_proof"].includes(method));
+        const hasProof = method === "record_checkin_with_proof";
+        assert.equal(args.length, hasProof ? 3 : 2);
+        assert.equal(args[1], index);
         assert.equal(output, index);
         assert.ok(time <= deadline);
+        if (hasProof) assert.ok(args[2] instanceof Uint8Array && args[2].length === 32, "Incorrect proof bytes");
+        verifyAttestation(events, contract, id, referee, index, Number(time),
+          hasProof ? Buffer.from(args[2]).toString("hex") : "");
         continue;
       }
       assert.equal(method, refund ? "claim_refund" : "settle_forfeit");
@@ -64,13 +74,7 @@ export function verifyReceipts({ scenario, id, stake, contract, owner, referee, 
     }
     const from = first ? owner : contract;
     const to = first ? contract : refund ? owner : recipient;
-    const events = result.events.contractEventsXdr.flat().map(raw => xdr.ContractEvent.fromXdr(raw, "base64"));
-    const transfers = events.filter(e => e.type.name === "contract" && e.contractId
-      && StrKey.encodeContract(e.contractId.value) === usdc && scValToNative(e.body.value.topics[0]) === "transfer");
-    assert.equal(transfers.length, 1, "Expected one USDC transfer");
-    const transfer = transfers[0].body.value;
-    assert.deepEqual(transfer.topics.slice(1, 3).map(scValToNative), [from, to]);
-    assert.equal(scValToNative(transfer.data), stake);
+    verifyTransfer(events, usdc, from, to, stake);
   }
 }
 
